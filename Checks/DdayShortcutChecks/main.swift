@@ -1,0 +1,64 @@
+import DdayCore
+import Foundation
+
+// Run with scripts/check_shortcuts.sh. These cases are independent of catalog refreshes.
+let seoul = TimeZone(identifier: "Asia/Seoul")!
+let dst = TimeZone(identifier: "America/Los_Angeles")!
+let now = try Date("2027-01-21T15:00:00Z", strategy: .iso8601)
+let link = URL(string: "https://example.org/call")!
+let full = ConferenceDeadline(id: "full-paper", label: "Full Paper Submission Deadline",
+                              date: "2027-01-22", time: "23:59", timezone: "AoE", type: .submission, isPrimary: true)
+let abstract = ConferenceDeadline(id: "abstract", label: "Abstract Deadline",
+                                  date: "2027-01-14", time: "23:59", timezone: "AoE", type: .abstract, isPrimary: false)
+let decision = ConferenceDeadline(id: "notification", label: "Notification",
+                                  date: "2027-01-22", time: nil, timezone: "AoE", type: .notification, isPrimary: false)
+let start = ConferenceDeadline(id: "conference-start", label: "Conference Start",
+                               date: "2027-01-22", time: nil, timezone: "Asia/Seoul", type: .conferenceStart, isPrimary: false)
+func conference(_ name: String, _ year: Int, _ dates: [ConferenceDeadline], source: URL = link) -> Conference {
+    Conference(id: "\(name)-\(year)", name: name,
+               fullName: name == "ICML" ? "International Conference on Machine Learning" : name,
+               year: year, field: [], subcategory: .ml, location: "", websiteUrl: link, sourceUrl: source,
+               sourceCheckedAt: "2026-11-30", timezone: "AoE", deadlines: dates)
+}
+let catalog = ConferenceShortcutCatalog(store: ConferenceStore(conferences: [
+    conference("ICML", 2027, [full, abstract, decision, start]),
+    conference("ICML", 2026, [abstract]),
+    conference("ACL", 2027, [abstract]),
+    conference("NAACL", 2027, [abstract])
+]))
+let matches = catalog.matching("icml")
+precondition(matches.count == 4 && Set(matches.map(\.id)).count == 4)
+precondition(catalog.matching("ICML 2027").count == 3)
+precondition(catalog.matching("2027년 ICML 초록").first?.deadline.id == "abstract")
+precondition(catalog.matching("ICML2027 본문 마감").count == 1)
+precondition(catalog.matching("International Conference on Machine Learning 2027").count == 3)
+precondition(catalog.matching("ACL").count == 1)
+precondition(catalog.matching("unknown").isEmpty)
+precondition(!catalog.entries.contains(where: { $0.deadline.id == "conference-start" }))
+
+let selected = catalog.matching("ICML 2027 Full paper")[0]
+let english = selected.text(now: now, timeZone: seoul, korean: false)
+let korean = selected.text(now: now, timeZone: seoul, korean: true)
+precondition(english.contains("Jan 23, 2027") && english.contains("8:59") && english.contains("D-1"))
+precondition(english.contains("2027-01-22 23:59 AoE") && english.contains(link.absoluteString))
+precondition(korean.contains("본문 마감") && korean.contains("원문") && korean.contains("D-1"))
+precondition(!selected.text(now: now, timeZone: seoul, includeDayCount: false, korean: true).contains("D-1"))
+
+let dayOnly = catalog.matching("ICML 2027 Notification")[0].text(now: now, timeZone: seoul, korean: true)
+precondition(dayOnly.contains("2027-01-22 AoE") && dayOnly.contains("시각 미공개") && !dayOnly.contains("23:59"))
+precondition(catalog.upcoming(days: 1, now: now, timeZone: seoul).isEmpty)
+precondition(catalog.upcoming(days: 2, now: now, timeZone: seoul).map(\.deadline.id) == ["full-paper", "notification"])
+let cutoff = try Date("2027-01-23T11:59:00Z", strategy: .iso8601)
+precondition(catalog.upcoming(days: 1, now: cutoff, timeZone: seoul).map(\.deadline.id) == ["notification"])
+precondition(catalog.upcoming(days: 1, now: cutoff.addingTimeInterval(60), timeZone: seoul).isEmpty)
+
+let spring = ConferenceDeadline(id: "full-paper", label: "Full paper",
+                                date: "2027-03-15", time: "00:10", timezone: dst.identifier, type: .submission, isPrimary: true)
+let dstCatalog = ConferenceShortcutCatalog(store: ConferenceStore(conferences: [
+    conference("DST", 2027, [spring], source: URL(string: "file:///private/invalid")!)
+]))
+let springNow = try Date("2027-03-14T08:30:00Z", strategy: .iso8601)
+precondition(dstCatalog.upcoming(days: 1, now: springNow, timeZone: dst).isEmpty)
+let springText = dstCatalog.upcoming(days: 2, now: springNow, timeZone: dst)[0].text(now: springNow, timeZone: dst, korean: false)
+precondition(springText.contains("D-1") && !springText.contains("file:") && springText.contains(link.absoluteString))
+print("Dday shortcut catalog checks passed")

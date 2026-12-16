@@ -1,10 +1,20 @@
 import AppKit
+import Combine
 import DdayCore
 import Foundation
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuBarController: MenuBarController?
+    private var routing: AnyCancellable?
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        menuBarController?.refreshLiveDeadline()
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if let url = urls.first { DdayShortcutRouter.open(url) }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -26,6 +36,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             menuBarController = MenuBarController.fallback(error: error)
         }
+        DdayShortcuts.updateAppShortcutParameters()
+        routing = DdayShortcutRouter.shared.$destination.compactMap { $0 }.sink { [weak self] destination in
+            Task { @MainActor in
+                self?.menuBarController?.open(destination)
+                DdayShortcutRouter.shared.destination = nil
+            }
+        }
     }
 
     private static func conferenceDataURL() -> URL? {
@@ -34,7 +51,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return appResourceURL
         }
 
+        #if SWIFT_PACKAGE
         return Bundle.module.url(forResource: "conferences", withExtension: "json")
+        #else
+        return nil
+        #endif
     }
 }
 

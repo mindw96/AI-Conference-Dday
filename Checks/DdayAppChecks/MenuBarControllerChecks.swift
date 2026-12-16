@@ -20,6 +20,26 @@ extension MenuBarController {
             }
             return MenuBarController(store: ConferenceStore(conferences: []), calculator: DeadlineCalculator(), settings: settings, userDeadlineStore: userStore, appUpdater: AppUpdater())
         }
+        for (language, title) in [(AppLanguage.english, "Privacy Policy"), (.korean, "개인정보처리방침")] {
+            for date in [nil, "2099-12-31"] as [String?] {
+                let controller = makeController(date: date)
+                controller.settings.appLanguage = language
+                let menu = controller.statusItem.menu!
+                controller.menuNeedsUpdate(menu)
+                menu.update()
+                let privacyItems = menu.items.filter { $0.action == #selector(openPrivacyPolicy) }
+                check(privacyItems.count == 1 && privacyItems.first?.title == title
+                      && privacyItems.first?.target === controller && privacyItems.first?.isEnabled == true,
+                      "Accessible privacy policy in \(language) \(date == nil ? "empty" : "selected") menu")
+                let calendarItems = menu.items.filter { $0.action == #selector(showConferenceCalendar) }
+                check(calendarItems.count == 1 && calendarItems.first?.target === controller
+                      && calendarItems.first?.title == (language == .korean ? "학회 달력" : "Conference Calendar")
+                      && calendarItems.first?.isEnabled == true,
+                      "Accessible calendar in \(language) \(date == nil ? "empty" : "selected") menu")
+                controller.refreshTimer?.invalidate()
+                NSStatusBar.system.removeStatusItem(controller.statusItem)
+            }
+        }
         for date in ["2099-12-31", "2000-01-01"] {
             let controller = makeController(date: date)
             check(controller.settings.selectedDeadline?.deadlineID == "custom-uuid", "Persist actual custom ID for \(date)")
@@ -40,6 +60,26 @@ extension MenuBarController {
         }
         let menu = controller.statusItem.menu!
         controller.menuNeedsUpdate(menu)
+        controller.showConferenceCalendar()
+        let window = controller.calendarWindow
+        check(window?.isVisible == true && window?.title == "Conference Calendar", "Calendar opens for an empty catalog")
+        window?.close()
+        controller.showConferenceCalendar()
+        check(controller.calendarWindow === window && window?.isVisible == true, "Calendar reopens the same window")
+        let fixtureURL = URL(fileURLWithPath: "Checks/DdayCoreChecks/Resources/conferences-fixture.json")
+        let emptyStore = controller.store
+        controller.store = (try? ConferenceStore.load(from: fixtureURL)) ?? emptyStore
+        let host = window?.contentViewController as? NSHostingController<MacCalendar>
+        check(!controller.store.conferences.isEmpty && host?.rootView.store.conferences == controller.store.conferences,
+              "Open calendar receives the updated catalog")
+        controller.store = emptyStore
+        let languageItem = NSMenuItem()
+        languageItem.representedObject = AppLanguage.korean.rawValue
+        controller.selectLanguage(languageItem)
+        check(window?.title == "학회 달력", "Open calendar follows the selected language")
+        languageItem.representedObject = AppLanguage.english.rawValue
+        controller.selectLanguage(languageItem)
+        window?.close()
         check(menu.items.contains { $0.action == #selector(addCustomDday) }, "Empty catalog allows adding a custom deadline")
         check(menu.items.first?.isEnabled == false, "Informational menu rows remain disabled")
         let initialItems = menu.items
@@ -69,6 +109,7 @@ extension MenuBarController {
         check(controller.statusItem.button?.toolTip == "Dday Error", "Startup failure survives refresh")
         check(menu.items.contains { $0.action == #selector(checkConferenceListUpdates) }, "Startup failure still allows catalog recovery")
         check(menu.items.contains { $0.action == #selector(addCustomDday) }, "Startup failure still allows custom deadlines")
+        check(menu.items.contains { $0.action == #selector(openPrivacyPolicy) }, "Startup failure keeps the privacy policy accessible")
         print("\(count - Int(failures))/\(count) macOS menu checks passed")
         print("DDAY_MACOS_MENU_CHECKS_COMPLETED")
         return failures == 0 ? 0 : 1
