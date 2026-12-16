@@ -1,9 +1,12 @@
 import AppKit
 import Foundation
+#if !APP_STORE
 import Sparkle
+#endif
 
 @MainActor
 final class AppUpdater {
+    #if !APP_STORE
     private let updaterController: SPUStandardUpdaterController
 
     init() {
@@ -13,8 +16,12 @@ final class AppUpdater {
             userDriverDelegate: nil
         )
     }
+    #endif
 
-    func menuItem(title: String) -> NSMenuItem {
+    func menuItem(title: String) -> NSMenuItem? {
+        #if APP_STORE
+        return nil
+        #else
         let item = NSMenuItem(
             title: title,
             action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)),
@@ -23,5 +30,6 @@ final class AppUpdater {
         item.target = updaterController
         item.isEnabled = updaterController.updater.canCheckForUpdates
         return item
+        #endif
     }
 }

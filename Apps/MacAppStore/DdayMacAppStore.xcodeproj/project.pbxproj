@@ -1,0 +1,615 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		09EDA4AE60EED19C7934AFD3 /* DdayLiveActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 9E7BA7B82381B56CE7C8B48F /* DdayLiveActivity.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		3FB4EFDC9905BFD59B70235F /* StatusBadgeRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 064E8CB5D24527C52BD9F5BD /* StatusBadgeRenderer.swift */; };
+		414BDC49B8339796880F6F90 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C27412583A382634B8BE128 /* AppDelegate.swift */; };
+		49155A2CDB6972D34F95EDA3 /* MenuBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16A7057D6C515FC196D774A7 /* MenuBarController.swift */; };
+		51E6C2D36E59B3E7B63C7C25 /* conferences.json in Resources */ = {isa = PBXBuildFile; fileRef = 72E0A013862F03C913596A31 /* conferences.json */; };
+		52F3ACDDF09B4F8B848CE3C9 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1606F951D86C11C6DBCC914A /* PrivacyInfo.xcprivacy */; };
+		577374A4DB163CB08FCBB13A /* BadgeAppearanceWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E435C5E232E295329245CB31 /* BadgeAppearanceWindowController.swift */; };
+		6A9E4E2BFECB63357AB66FCF /* DdayMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = E310B1BB068FBC7AE0C4936C /* DdayMain.swift */; };
+		976E74C32D334BDFDA3B0A40 /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = 81340AA20118A11D90DD4C8B /* AppIcon.icns */; };
+		9AEEBE0EF849EDF713EB5AB0 /* AppShortcuts.strings in Resources */ = {isa = PBXBuildFile; fileRef = 8C82A5562FB08AC3AA8FB02A /* AppShortcuts.strings */; };
+		9BBA0603A5514F7E4F8DA4AC /* DdayCore in Frameworks */ = {isa = PBXBuildFile; productRef = 8483B4D423881BFF7E147E84 /* DdayCore */; };
+		A45B9E1841D4BC604CE6E750 /* ConferenceIntents.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 1EC8EBEBC446760ABA3E79B9 /* ConferenceIntents.xcstrings */; };
+		D94783AB8A6FA9479829F4C7 /* ConferenceShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0435AA9438DDEA2B2B971AA6 /* ConferenceShortcuts.swift */; };
+		DBF30D377D9143F163FDF199 /* DeadlineLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AA9ECD86B8C6CC645D81F99 /* DeadlineLiveActivity.swift */; };
+		EF1C4319202B94B412360719 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1606F951D86C11C6DBCC914A /* PrivacyInfo.xcprivacy */; };
+		F05B6E4BBB3E4ECCE232EE1D /* DeadlineLiveActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAFBE0E3066044B7C6035D3A /* DeadlineLiveActivityWidget.swift */; };
+		F0B05923183EC62783334CA6 /* DdayCore in Frameworks */ = {isa = PBXBuildFile; productRef = AA423D8A401AAA2159E8F30F /* DdayCore */; };
+		F2A85C24D0079D0ED27100BF /* AppUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = 232CBFD07DF58D55236EC8A3 /* AppUpdater.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		868B1C9A78F2619894B28D8D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 2D33FAFB2D0DF7AEF5B01977 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D28044513CA3BF4061CE24FD;
+			remoteInfo = DdayLiveActivity;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		D6BAE0A94B90FFBBB2663662 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				09EDA4AE60EED19C7934AFD3 /* DdayLiveActivity.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		0435AA9438DDEA2B2B971AA6 /* ConferenceShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConferenceShortcuts.swift; sourceTree = "<group>"; };
+		064E8CB5D24527C52BD9F5BD /* StatusBadgeRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBadgeRenderer.swift; sourceTree = "<group>"; };
+		0C27412583A382634B8BE128 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		1606F951D86C11C6DBCC914A /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		16A7057D6C515FC196D774A7 /* MenuBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarController.swift; sourceTree = "<group>"; };
+		1AA9ECD86B8C6CC645D81F99 /* DeadlineLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeadlineLiveActivity.swift; sourceTree = "<group>"; };
+		1EC8EBEBC446760ABA3E79B9 /* ConferenceIntents.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = ConferenceIntents.xcstrings; sourceTree = "<group>"; };
+		232CBFD07DF58D55236EC8A3 /* AppUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdater.swift; sourceTree = "<group>"; };
+		298931187DB3A7E922906118 /* ko */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ko; path = ko.lproj/AppShortcuts.strings; sourceTree = "<group>"; };
+		2D36E1DAB8230F3A6973D05B /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/AppShortcuts.strings; sourceTree = "<group>"; };
+		72E0A013862F03C913596A31 /* conferences.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = conferences.json; sourceTree = "<group>"; };
+		81340AA20118A11D90DD4C8B /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
+		898A7F1C49E8B6CDBB896A64 /* Dday */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Dday; path = ../..; sourceTree = SOURCE_ROOT; };
+		9E7BA7B82381B56CE7C8B48F /* DdayLiveActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DdayLiveActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		BAFBE0E3066044B7C6035D3A /* DeadlineLiveActivityWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeadlineLiveActivityWidget.swift; sourceTree = "<group>"; };
+		E310B1BB068FBC7AE0C4936C /* DdayMain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DdayMain.swift; sourceTree = "<group>"; };
+		E435C5E232E295329245CB31 /* BadgeAppearanceWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BadgeAppearanceWindowController.swift; sourceTree = "<group>"; };
+		E455FDED65A8F8488984BFAD /* DdayMacAppStore.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DdayMacAppStore.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		375DF8B271B9F44BAA423D49 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9BBA0603A5514F7E4F8DA4AC /* DdayCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		982690F63186D4EE53435FD6 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F0B05923183EC62783334CA6 /* DdayCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		331C1F6CA2238945BBA44941 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				1EC8EBEBC446760ABA3E79B9 /* ConferenceIntents.xcstrings */,
+			);
+			name = Shared;
+			path = ../Shared;
+			sourceTree = "<group>";
+		};
+		3877C68DDB2416B8CC945B30 /* Support */ = {
+			isa = PBXGroup;
+			children = (
+				81340AA20118A11D90DD4C8B /* AppIcon.icns */,
+			);
+			name = Support;
+			path = ../../Support;
+			sourceTree = "<group>";
+		};
+		3B46CACBE9DE6FA161F49C7F /* App */ = {
+			isa = PBXGroup;
+			children = (
+				0C27412583A382634B8BE128 /* AppDelegate.swift */,
+				232CBFD07DF58D55236EC8A3 /* AppUpdater.swift */,
+				E435C5E232E295329245CB31 /* BadgeAppearanceWindowController.swift */,
+				0435AA9438DDEA2B2B971AA6 /* ConferenceShortcuts.swift */,
+				E310B1BB068FBC7AE0C4936C /* DdayMain.swift */,
+				1AA9ECD86B8C6CC645D81F99 /* DeadlineLiveActivity.swift */,
+				16A7057D6C515FC196D774A7 /* MenuBarController.swift */,
+				064E8CB5D24527C52BD9F5BD /* StatusBadgeRenderer.swift */,
+			);
+			name = App;
+			path = ../../Sources/DdayApp/App;
+			sourceTree = "<group>";
+		};
+		8368D9A1D78FCA64AB72EFC9 /* ShortcutPhrases */ = {
+			isa = PBXGroup;
+			children = (
+				8C82A5562FB08AC3AA8FB02A /* AppShortcuts.strings */,
+			);
+			path = ShortcutPhrases;
+			sourceTree = "<group>";
+		};
+		96F57609BD257778F42C3344 = {
+			isa = PBXGroup;
+			children = (
+				3B46CACBE9DE6FA161F49C7F /* App */,
+				B0B4CB96832EFCF05B99B8F3 /* DdayWidgets */,
+				E157FDF1BB1B8F607507458F /* Packages */,
+				DA57D1389EDA781D9BC1E6C5 /* Resources */,
+				331C1F6CA2238945BBA44941 /* Shared */,
+				8368D9A1D78FCA64AB72EFC9 /* ShortcutPhrases */,
+				A2DC53A3C1E4473A7D883C95 /* Support */,
+				3877C68DDB2416B8CC945B30 /* Support */,
+				E6FD82F7C30866429759E70F /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A2DC53A3C1E4473A7D883C95 /* Support */ = {
+			isa = PBXGroup;
+			children = (
+				1606F951D86C11C6DBCC914A /* PrivacyInfo.xcprivacy */,
+			);
+			path = Support;
+			sourceTree = "<group>";
+		};
+		B0B4CB96832EFCF05B99B8F3 /* DdayWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				BAFBE0E3066044B7C6035D3A /* DeadlineLiveActivityWidget.swift */,
+			);
+			name = DdayWidgets;
+			path = ../Mobile/DdayWidgets;
+			sourceTree = "<group>";
+		};
+		DA57D1389EDA781D9BC1E6C5 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				72E0A013862F03C913596A31 /* conferences.json */,
+			);
+			name = Resources;
+			path = ../../Sources/DdayApp/Resources;
+			sourceTree = "<group>";
+		};
+		E157FDF1BB1B8F607507458F /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				898A7F1C49E8B6CDBB896A64 /* Dday */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		E6FD82F7C30866429759E70F /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				9E7BA7B82381B56CE7C8B48F /* DdayLiveActivity.appex */,
+				E455FDED65A8F8488984BFAD /* DdayMacAppStore.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		8D6EFCC58C094CE326DE301C /* DdayMacAppStore */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5D86C08E5CC10D13A9432ADE /* Build configuration list for PBXNativeTarget "DdayMacAppStore" */;
+			buildPhases = (
+				81F2FCF96544D7B3DFEBDDE0 /* Sources */,
+				9B31A747B7827A4E1569D355 /* Resources */,
+				375DF8B271B9F44BAA423D49 /* Frameworks */,
+				D6BAE0A94B90FFBBB2663662 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5226EF10FE0EDDE1D06EB20C /* PBXTargetDependency */,
+			);
+			name = DdayMacAppStore;
+			packageProductDependencies = (
+				8483B4D423881BFF7E147E84 /* DdayCore */,
+			);
+			productName = DdayMacAppStore;
+			productReference = E455FDED65A8F8488984BFAD /* DdayMacAppStore.app */;
+			productType = "com.apple.product-type.application";
+		};
+		D28044513CA3BF4061CE24FD /* DdayLiveActivity */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CD7E154C12C5978A843A4790 /* Build configuration list for PBXNativeTarget "DdayLiveActivity" */;
+			buildPhases = (
+				384228D137AA2240D3660BA8 /* Sources */,
+				D0415BCF0B5040A629A3BB79 /* Resources */,
+				982690F63186D4EE53435FD6 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = DdayLiveActivity;
+			packageProductDependencies = (
+				AA423D8A401AAA2159E8F30F /* DdayCore */,
+			);
+			productName = DdayLiveActivity;
+			productReference = 9E7BA7B82381B56CE7C8B48F /* DdayLiveActivity.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		2D33FAFB2D0DF7AEF5B01977 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					8D6EFCC58C094CE326DE301C = {
+						DevelopmentTeam = 4J7HGK26PF;
+						ProvisioningStyle = Automatic;
+					};
+					D28044513CA3BF4061CE24FD = {
+						DevelopmentTeam = 4J7HGK26PF;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 7EE193090FB617C92DD30EE9 /* Build configuration list for PBXProject "DdayMacAppStore" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+				ko,
+			);
+			mainGroup = 96F57609BD257778F42C3344;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				C1B5479A6CC1EECD4923A8E0 /* XCLocalSwiftPackageReference "../.." */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = E6FD82F7C30866429759E70F /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				8D6EFCC58C094CE326DE301C /* DdayMacAppStore */,
+				D28044513CA3BF4061CE24FD /* DdayLiveActivity */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		9B31A747B7827A4E1569D355 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				976E74C32D334BDFDA3B0A40 /* AppIcon.icns in Resources */,
+				9AEEBE0EF849EDF713EB5AB0 /* AppShortcuts.strings in Resources */,
+				A45B9E1841D4BC604CE6E750 /* ConferenceIntents.xcstrings in Resources */,
+				EF1C4319202B94B412360719 /* PrivacyInfo.xcprivacy in Resources */,
+				51E6C2D36E59B3E7B63C7C25 /* conferences.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D0415BCF0B5040A629A3BB79 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				52F3ACDDF09B4F8B848CE3C9 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		384228D137AA2240D3660BA8 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F05B6E4BBB3E4ECCE232EE1D /* DeadlineLiveActivityWidget.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		81F2FCF96544D7B3DFEBDDE0 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				414BDC49B8339796880F6F90 /* AppDelegate.swift in Sources */,
+				F2A85C24D0079D0ED27100BF /* AppUpdater.swift in Sources */,
+				577374A4DB163CB08FCBB13A /* BadgeAppearanceWindowController.swift in Sources */,
+				D94783AB8A6FA9479829F4C7 /* ConferenceShortcuts.swift in Sources */,
+				6A9E4E2BFECB63357AB66FCF /* DdayMain.swift in Sources */,
+				DBF30D377D9143F163FDF199 /* DeadlineLiveActivity.swift in Sources */,
+				49155A2CDB6972D34F95EDA3 /* MenuBarController.swift in Sources */,
+				3FB4EFDC9905BFD59B70235F /* StatusBadgeRenderer.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		5226EF10FE0EDDE1D06EB20C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D28044513CA3BF4061CE24FD /* DdayLiveActivity */;
+			targetProxy = 868B1C9A78F2619894B28D8D /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		8C82A5562FB08AC3AA8FB02A /* AppShortcuts.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				2D36E1DAB8230F3A6973D05B /* en */,
+				298931187DB3A7E922906118 /* ko */,
+			);
+			name = AppShortcuts.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
+/* Begin XCBuildConfiguration section */
+		00628BAF44B2BE314099CF7A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 10;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 4J7HGK26PF;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MARKETING_VERSION = 1.4.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		249F534E4B18FB1FDD5F4F70 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Support/DdayMacAppStore.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				INFOPLIST_FILE = Support/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.mindw.DdayMobile;
+				PRODUCT_NAME = Dday;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) APP_STORE";
+			};
+			name = Release;
+		};
+		3DF84775B4E4B00BC2830763 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Support/DdayMacAppStore.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				INFOPLIST_FILE = Support/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.mindw.DdayMobile;
+				PRODUCT_NAME = Dday;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) APP_STORE";
+			};
+			name = Debug;
+		};
+		89DD90C465B45AF12FEF7FE5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Support/DdayLiveActivity.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = NO;
+				INFOPLIST_FILE = ../Mobile/DdayWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 27.3;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.mindw.DdayMobile.liveactivity;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		D7212F18F988E1F60B0CBF1A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = "arm64 x86_64";
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 10;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 4J7HGK26PF;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MARKETING_VERSION = 1.4.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = NO;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		EC58E5183692F32C22B23C63 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Support/DdayLiveActivity.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = NO;
+				INFOPLIST_FILE = ../Mobile/DdayWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 27.3;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.mindw.DdayMobile.liveactivity;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		5D86C08E5CC10D13A9432ADE /* Build configuration list for PBXNativeTarget "DdayMacAppStore" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3DF84775B4E4B00BC2830763 /* Debug */,
+				249F534E4B18FB1FDD5F4F70 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		7EE193090FB617C92DD30EE9 /* Build configuration list for PBXProject "DdayMacAppStore" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				00628BAF44B2BE314099CF7A /* Debug */,
+				D7212F18F988E1F60B0CBF1A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		CD7E154C12C5978A843A4790 /* Build configuration list for PBXNativeTarget "DdayLiveActivity" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EC58E5183692F32C22B23C63 /* Debug */,
+				89DD90C465B45AF12FEF7FE5 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		C1B5479A6CC1EECD4923A8E0 /* XCLocalSwiftPackageReference "../.." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../..;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		8483B4D423881BFF7E147E84 /* DdayCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = DdayCore;
+		};
+		AA423D8A401AAA2159E8F30F /* DdayCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = DdayCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 2D33FAFB2D0DF7AEF5B01977 /* Project object */;
+}

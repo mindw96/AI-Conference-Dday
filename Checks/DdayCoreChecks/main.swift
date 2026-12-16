@@ -17,6 +17,9 @@ enum DdayCoreChecks {
         try checkMenuBarGlassAppearancePersists()
         try checkAoEMapsToUTCMinusTwelve()
         try checkAoEDeadlineUsesLocalDisplayTimezone()
+        try checkLiveDeadlines()
+        try checkConferenceCalendarDays()
+        try checkConferenceCalendarFilter()
         try checkWidgetTimelineSkipsDistantAndEmptyDeadlines()
         try checkWidgetTimelineSchedulesVisibleTransitions()
         try checkWidgetTimelineEntryCountIsBounded()
@@ -260,6 +263,100 @@ enum DdayCoreChecks {
         let actual = try DeadlineCalculator().date(for: deadline)
         let expected = try require(ISO8601DateFormatter().date(from: "2028-03-01T11:59:00Z"))
         try expect(actual == expected, "leap days and the default 23:59 AoE time must remain supported")
+    }
+
+    private static func checkLiveDeadlines() throws {
+        func deadline(time: String?, kind: DeadlineKind = .submission, date: String = "2027-01-22",
+                      zone: String = "AoE") -> ConferenceDeadline {
+            ConferenceDeadline(id: "full-paper", label: "Submission", date: date, time: time,
+                               timezone: zone, type: kind, isPrimary: true)
+        }
+        let plan = try require(LiveDeadlinePlan(deadline(time: "23:59")))
+        let start = try require(ISO8601DateFormatter().date(from: "2027-01-23T18:59:00+09:00"))
+        try expect(plan.start == start, "AoE crosses into the next day in Seoul")
+        try expect(plan.phase(at: start.addingTimeInterval(-1)) == .scheduled, "not yet live")
+        try expect(plan.phase(at: start) == .live, "start is inclusive")
+        try expect(plan.phase(at: start.addingTimeInterval(7199)) == .live, "last second")
+        try expect(plan.phase(at: start.addingTimeInterval(7200)) == .ended, "end is exclusive")
+        try expect(LiveDeadlinePlan(deadline(time: nil)) == nil, "unpublished time must not default to 23:59")
+        try expect(LiveDeadlinePlan(deadline(time: "99:00")) == nil, "invalid time")
+        try expect(LiveDeadlinePlan(deadline(time: "23:59", kind: .notification)) == nil, "results are not a submission")
+        let spring = try require(LiveDeadlinePlan(deadline(time: "03:30", date: "2027-03-14", zone: "America/New_York")))
+        let beforeDST = try require(ISO8601DateFormatter().date(from: "2027-03-14T00:30:00-05:00"))
+        try expect(spring.start == beforeDST, "use two elapsed hours across a DST jump")
+        let key = LiveDeadlineKey("ACL 2027 & #2", "A+B?=&/한글")
+        let link = try require(key.link())
+        try expect(LiveDeadlineKey(link: link) == key, "activity link roundtrip")
+        let external = try require(URL(string: "https://deadline?conference=a&deadline=b"))
+        try expect(LiveDeadlineKey(link: external) == nil, "ignore unrelated links")
+        let missing = ConferenceStore(conferences: [])
+        try expect(key.resolve(in: missing) == nil, "cannot start from an unknown link")
+    }
+
+    private static func checkConferenceCalendarDays() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try require(TimeZone(identifier: "Asia/Seoul"))
+        func day(_ month: Int, _ day: Int) throws -> Date {
+            try require(calendar.date(from: DateComponents(year: 2028, month: month, day: day, hour: 12)))
+        }
+        func event(_ id: String, _ date: String, _ kind: DeadlineKind) -> ConferenceDeadline {
+            ConferenceDeadline(
+                id: id, label: id, date: date, time: nil,
+                timezone: kind == .submission ? "AoE" : "America/Los_Angeles",
+                type: kind, isPrimary: kind == .submission
+            )
+        }
+        let url = try require(URL(string: "https://example.com"))
+        let conference = Conference(
+            id: "test-2028", name: "Test", fullName: "Test Conference", year: 2028,
+            field: ["testing"], subcategory: .ml, location: "Los Angeles", websiteUrl: url,
+            sourceUrl: url, sourceCheckedAt: "2027-12-01", timezone: "AoE",
+            deadlines: [
+                event("paper", "2028-02-29", .submission),
+                event("conference-start", "2028-02-28", .conferenceStart),
+                event("conference-end", "2028-03-02", .conferenceEnd),
+                event("satellite-start", "2028-03-04", .conferenceStart)
+            ]
+        )
+        let index = ConferenceCalendarIndex(conferences: [conference], calendar: calendar)
+        let first = index.events(on: try day(2, 28))
+        try expect(first.count == 1 && first[0].isAllDay && !first[0].isOngoing, "opening day must use the venue date")
+        let leapDay = index.events(on: try day(2, 29))
+        try expect(leapDay.count == 1 && leapDay[0].isOngoing, "a paired conference must cover leap day")
+        let march = index.events(on: try day(3, 1))
+        try expect(Set(march.map { $0.deadline.id }) == ["paper", "conference-start"], "AoE and ongoing events must share the local day")
+        let end = index.events(on: try day(3, 2))
+        try expect(end.map { $0.deadline.id } == ["conference-end"] && !end[0].isOngoing, "last day must have one closing event")
+        let after = index.events(on: try day(3, 5))
+        try expect(after.isEmpty, "an unpaired satellite start must not create an ongoing event")
+    }
+
+    private static func checkConferenceCalendarFilter() throws {
+        let url = try require(URL(string: "https://example.com"))
+        func conference(_ id: String, _ name: String, _ year: Int) -> Conference {
+            Conference(
+                id: id, name: name, fullName: name, year: year, field: ["testing"], subcategory: .ml,
+                location: "Online", websiteUrl: url, sourceUrl: url, sourceCheckedAt: "2026-12-01",
+                timezone: "UTC", deadlines: []
+            )
+        }
+        let acl = conference("acl-2027", "ACL", 2027)
+        let icml = conference("icml-2027", "ICML", 2027)
+        let naacl = conference("naacl-2027", "NAACL", 2027)
+        let nextACL = conference("acl-2028", "ACL", 2028)
+        let catalog = [acl, icml, naacl, nextACL]
+        let all = ConferenceCalendarFilter.all
+        let aclOnly = all.toggling("ACL")
+        let both = aclOnly.toggling("ICML")
+        let none = aclOnly.toggling("ACL")
+
+        try expect(all.applying(to: catalog) == catalog, "all conferences must include new catalog entries")
+        try expect(aclOnly.applying(to: catalog) == [acl, nextACL], "ACL must include all editions and exclude NAACL")
+        try expect(both.applying(to: catalog) == [acl, icml, nextACL], "multiple selections must preserve catalog order")
+        try expect(none.applying(to: catalog).isEmpty, "deselecting the last series must leave the calendar empty")
+        for selection in [all, both, none] {
+            try expect(ConferenceCalendarFilter(rawValue: selection.rawValue) == selection, "calendar filter must survive a relaunch")
+        }
     }
 
     private static func checkInvalidStoredUserDeadlineTimezoneIsMigrated() throws {

@@ -1,0 +1,5 @@
+/* macOS 13 requires .strings. Keep in sync with Apps/Shared/AppShortcuts.xcstrings. */
+"List upcoming deadlines in ${applicationName}" = "List upcoming deadlines in ${applicationName}";
+"Look up ${deadline} in ${applicationName}" = "Look up ${deadline} in ${applicationName}";
+"Look up a conference deadline in ${applicationName}" = "Look up a conference deadline in ${applicationName}";
+"Open the calendar in ${applicationName}" = "Open the calendar in ${applicationName}";

@@ -7,6 +7,10 @@ trap 'rm -rf "$WORK_ROOT"' EXIT
 
 cd "$ROOT"
 TARGET="$(uname -m)-apple-macosx13.0"
+APP_STORE_ARGS=()
+if [[ "${APP_STORE_CHECKS:-0}" == "1" ]]; then
+  APP_STORE_ARGS=(-D APP_STORE Sources/DdayApp/App/AppUpdater.swift)
+fi
 
 # Build the small shared module directly. Swift 6.4's Swift Build engine and
 # older SwiftPM versions use different internal module/object directories.
@@ -14,7 +18,7 @@ xcrun swiftc -swift-version 6 -target "$TARGET" \
   -module-cache-path "$WORK_ROOT/ModuleCache" \
   -emit-library -emit-module -module-name DdayCore \
   -emit-module-path "$WORK_ROOT/DdayCore.swiftmodule" \
-  Sources/DdayCore/Models/*.swift Sources/DdayCore/Services/*.swift \
+  Sources/DdayCore/Models/*.swift Sources/DdayCore/Services/*.swift Sources/DdayCore/Views/*.swift \
   -o "$WORK_ROOT/libDdayCore.dylib"
 
 # The appended extension can exercise private controller state while keeping
@@ -27,12 +31,15 @@ cat Sources/DdayApp/App/StatusBadgeRenderer.swift \
     > "$WORK_ROOT/StatusBadgeRenderer.swift"
 
 xcrun swiftc -swift-version 6 -target "$TARGET" -parse-as-library \
+  ${APP_STORE_ARGS[@]+"${APP_STORE_ARGS[@]}"} \
   -module-cache-path "$WORK_ROOT/ModuleCache" \
   -I "$WORK_ROOT" -L "$WORK_ROOT" -lDdayCore \
   -Xlinker -rpath -Xlinker "$WORK_ROOT" \
   "$WORK_ROOT/MenuBarController.swift" \
   Checks/DdayAppChecks/CheckRunner.swift \
   "$WORK_ROOT/StatusBadgeRenderer.swift" \
+  Sources/DdayApp/App/ConferenceShortcuts.swift \
+  Sources/DdayApp/App/DeadlineLiveActivity.swift \
   Sources/DdayApp/App/BadgeAppearanceWindowController.swift \
   -o "$WORK_ROOT/DdayAppChecks"
 

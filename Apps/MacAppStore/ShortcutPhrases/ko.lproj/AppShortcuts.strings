@@ -1,0 +1,5 @@
+/* macOS 13 requires .strings. Keep in sync with Apps/Shared/AppShortcuts.xcstrings. */
+"List upcoming deadlines in ${applicationName}" = "${applicationName}에서 다가오는 마감 알려 줘";
+"Look up ${deadline} in ${applicationName}" = "${applicationName}에서 ${deadline} 조회해 줘";
+"Look up a conference deadline in ${applicationName}" = "${applicationName}에서 학회 마감 조회해 줘";
+"Open the calendar in ${applicationName}" = "${applicationName} 달력 열어 줘";

@@ -6,7 +6,8 @@ let package = Package(
     name: "Dday",
     platforms: [
         .macOS(.v13),
-        .iOS(.v17)
+        .iOS(.v17),
+        .watchOS(.v10)
     ],
     products: [
         .library(

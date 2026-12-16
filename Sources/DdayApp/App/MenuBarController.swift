@@ -1,13 +1,19 @@
 import AppKit
 import DdayCore
 import Foundation
+import SwiftUI
 
 private let userDeadlineConferenceID = "__user_deadline__"
 
 @MainActor
 final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
+    private static let privacyPolicyURL = URL(
+        string: "https://github.com/mindw96/AI-Deadline-Dday/blob/main/docs/PRIVACY.md"
+    )!
     private let statusItem: NSStatusItem
-    private var store: ConferenceStore
+    private var store: ConferenceStore {
+        didSet { updateCalendarWindow() }
+    }
     private let calculator: DeadlineCalculator
     private let settings: SettingsStore
     private let userDeadlineStore: UserDeadlineStore
@@ -16,6 +22,8 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     private let badgeRenderer = StatusBadgeRenderer()
     private var refreshTimer: Timer?
     private var badgeAppearanceWindowController: BadgeAppearanceWindowController?
+    private var calendarWindow: NSWindow?
+    private let calendarSelection = CalendarSelection()
     private var lastSelectedWebsiteURL: URL?
     private var isUpdatingConferences = false
     private var startupError: Error?
@@ -248,6 +256,7 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         }
 
         menu.addItem(.separator())
+        menu.addItem(calendarMenuItem())
         menu.addItem(displayModeMenu())
         menu.addItem(visualStyleMenu())
         menu.addItem(languageMenu())
@@ -284,13 +293,16 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         }
 
         menu.addItem(conferenceUpdateMenuItem())
-        menu.addItem(appUpdater.menuItem(title: text.checkForAppUpdates))
+        if let updateItem = appUpdater.menuItem(title: text.checkForAppUpdates) {
+            menu.addItem(updateItem)
+        }
 
         let refreshItem = NSMenuItem(title: text.refresh, action: #selector(refreshFromMenu), keyEquivalent: "r")
         refreshItem.target = self
         menu.addItem(refreshItem)
 
         menu.addItem(.separator())
+        menu.addItem(privacyPolicyMenuItem())
         let quitItem = NSMenuItem(title: text.quit, action: #selector(quit), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
@@ -452,6 +464,7 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         let menu = NSMenu()
         menu.addItem(infoItem(text.noConferences))
         menu.addItem(.separator())
+        menu.addItem(calendarMenuItem())
         menu.addItem(displayModeMenu())
         menu.addItem(visualStyleMenu())
         menu.addItem(languageMenu())
@@ -460,8 +473,11 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         menu.addItem(addCustomItem)
         menu.addItem(.separator())
         menu.addItem(conferenceUpdateMenuItem())
-        menu.addItem(appUpdater.menuItem(title: text.checkForAppUpdates))
+        if let updateItem = appUpdater.menuItem(title: text.checkForAppUpdates) {
+            menu.addItem(updateItem)
+        }
         menu.addItem(.separator())
+        menu.addItem(privacyPolicyMenuItem())
         let quitItem = NSMenuItem(title: text.quit, action: #selector(quit), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
@@ -599,6 +615,67 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         return item
     }
 
+    private func calendarMenuItem() -> NSMenuItem {
+        let item = NSMenuItem(title: text.conferenceCalendar, action: #selector(showConferenceCalendar), keyEquivalent: "")
+        item.target = self
+        return item
+    }
+
+    private final class CalendarSelection: ObservableObject {
+        @Published var key: LiveDeadlineKey?
+    }
+
+    private struct MacCalendar: View {
+        let store: ConferenceStore
+        let korean: Bool
+        @ObservedObject var selection: CalendarSelection
+
+        var body: some View {
+            DeadlineCalendarScreen(store: store, korean: korean, presented: $selection.key)
+        }
+    }
+
+    private var calendarView: MacCalendar {
+        MacCalendar(store: store, korean: text.usesKorean, selection: calendarSelection)
+    }
+
+    func open(_ destination: DdayShortcutRouter.Destination) {
+        showConferenceCalendar()
+        switch destination {
+        case .calendar: calendarSelection.key = nil
+        case .deadline(let key): calendarSelection.key = key
+        }
+    }
+
+    func refreshLiveDeadline() {
+        guard startupError == nil else { return }
+        DeadlineActivityManager.shared.refresh(store, korean: text.usesKorean)
+    }
+
+    @objc private func showConferenceCalendar() {
+        if calendarWindow == nil {
+            let window = NSWindow(contentViewController: NSHostingController(rootView: calendarView))
+            window.title = text.conferenceCalendar
+            window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+            window.isReleasedWhenClosed = false
+            window.tabbingMode = .disallowed
+            window.contentMinSize = NSSize(width: 430, height: 420)
+            window.setContentSize(NSSize(width: 960, height: 680))
+            window.center()
+            calendarWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        calendarWindow?.makeKeyAndOrderFront(nil)
+        refreshLiveDeadline()
+    }
+
+    private func updateCalendarWindow() {
+        guard let window = calendarWindow,
+              let host = window.contentViewController as? NSHostingController<MacCalendar> else { return }
+        window.title = text.conferenceCalendar
+        host.rootView = calendarView
+    }
+
     @objc private func selectDeadline(_ sender: NSMenuItem) {
         guard let selection = sender.representedObject as? DeadlineMenuSelection else {
             return
@@ -657,6 +734,7 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         }
 
         settings.appLanguage = language
+        updateCalendarWindow()
         refresh()
     }
 
@@ -766,6 +844,8 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
                 let updatedStore = try await conferenceDataUpdater.fetchAndCacheLatest()
                 store = updatedStore
                 startupError = nil
+                refreshLiveDeadline()
+                DdayShortcuts.updateAppShortcutParameters()
 
                 if let selectedDeadline = settings.selectedDeadline,
                    selectedDeadline.conferenceID != userDeadlineConferenceID,
@@ -791,6 +871,16 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         }
 
         NSWorkspace.shared.open(lastSelectedWebsiteURL)
+    }
+
+    private func privacyPolicyMenuItem() -> NSMenuItem {
+        let item = NSMenuItem(title: text.privacyPolicy, action: #selector(openPrivacyPolicy), keyEquivalent: "")
+        item.target = self
+        return item
+    }
+
+    @objc private func openPrivacyPolicy() {
+        NSWorkspace.shared.open(Self.privacyPolicyURL)
     }
 
     @objc private func quit() {
@@ -1000,7 +1090,7 @@ private final class CustomDeadlineFields {
 }
 
 private struct MenuText {
-    private let usesKorean: Bool
+    let usesKorean: Bool
 
     init(language: AppLanguage) {
         switch language {
@@ -1027,6 +1117,10 @@ private struct MenuText {
 
     var openConferenceWebsite: String {
         usesKorean ? "학회 홈페이지 열기" : "Open Conference Website"
+    }
+
+    var conferenceCalendar: String {
+        usesKorean ? "학회 달력" : "Conference Calendar"
     }
 
     var checkConferenceUpdates: String {
@@ -1059,6 +1153,10 @@ private struct MenuText {
 
     var quit: String {
         usesKorean ? "Dday 종료" : "Quit Dday"
+    }
+
+    var privacyPolicy: String {
+        usesKorean ? "개인정보처리방침" : "Privacy Policy"
     }
 
     var menuBarDisplay: String {

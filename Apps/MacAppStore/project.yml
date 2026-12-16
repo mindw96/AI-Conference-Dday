@@ -1,0 +1,85 @@
+name: DdayMacAppStore
+options:
+  minimumXcodeGenVersion: 2.43.0
+  deploymentTarget:
+    macOS: "13.0"
+  developmentLanguage: en
+packages:
+  Dday:
+    path: ../..
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "13.0"
+    DEVELOPMENT_TEAM: 4J7HGK26PF
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "1.4.0"
+    CURRENT_PROJECT_VERSION: "10"
+    ENABLE_HARDENED_RUNTIME: YES
+    ENABLE_APP_SANDBOX: YES
+    ENABLE_OUTGOING_NETWORK_CONNECTIONS: YES
+  configs:
+    Release:
+      ARCHS: "arm64 x86_64"
+      ONLY_ACTIVE_ARCH: NO
+targets:
+  DdayMacAppStore:
+    type: application
+    platform: macOS
+    sources:
+      - path: ../../Sources/DdayApp/App
+      - path: ShortcutPhrases
+      - path: ../Shared/ConferenceIntents.xcstrings
+        buildPhase: resources
+      - path: ../../Sources/DdayApp/Resources/conferences.json
+        buildPhase: resources
+      - path: ../../Support/AppIcon.icns
+        buildPhase: resources
+      - path: Support/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    settings:
+      base:
+        INFOPLIST_FILE: Support/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Support/DdayMacAppStore.entitlements
+        PRODUCT_NAME: Dday
+        PRODUCT_BUNDLE_IDENTIFIER: dev.mindw.DdayMobile
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) APP_STORE"
+        COMBINE_HIDPI_IMAGES: YES
+    dependencies:
+      - package: Dday
+        product: DdayCore
+      - target: DdayLiveActivity
+        embed: true
+  DdayLiveActivity:
+    type: app-extension
+    platform: macOS
+    deploymentTarget: "27.3"
+    sources:
+      - path: ../Mobile/DdayWidgets/DeadlineLiveActivityWidget.swift
+      - path: Support/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    settings:
+      base:
+        MACOSX_DEPLOYMENT_TARGET: "27.3"
+        INFOPLIST_FILE: ../Mobile/DdayWidgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Support/DdayLiveActivity.entitlements
+        PRODUCT_BUNDLE_IDENTIFIER: dev.mindw.DdayMobile.liveactivity
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        ENABLE_OUTGOING_NETWORK_CONNECTIONS: NO
+    dependencies:
+      - package: Dday
+        product: DdayCore
+schemes:
+  DdayLiveActivity:
+    build:
+      targets:
+        DdayLiveActivity: all
+  DdayMacAppStore:
+    build:
+      targets:
+        DdayMacAppStore: all
+    run:
+      config: Debug
+    archive:
+      config: Release
