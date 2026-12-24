@@ -142,13 +142,7 @@ enum MobileWidgetTimelinePlanner {
         snapshot: MobileWidgetDeadlineSnapshot,
         calendar: Calendar = .current
     ) -> [Date] {
-        if let cutoff = snapshot.cutoff(in: calendar), cutoff > now { return [now, cutoff] }
-        return DeadlineTimelinePlanner.entryDates(
-            now: now,
-            deadline: snapshot.deadlineDate,
-            shouldScheduleCountdown: snapshot.schedulesCountdown(in: calendar),
-            calendar: calendar
-        )
+        timeline(now: now, snapshots: [snapshot], calendar: calendar).dates
     }
 
     static func timeline(
@@ -156,21 +150,41 @@ enum MobileWidgetTimelinePlanner {
         snapshots: [MobileWidgetDeadlineSnapshot],
         calendar: Calendar = .current
     ) -> (dates: [Date], nextRefresh: Date) {
-        let merged = Set(snapshots.flatMap { entryDates(now: now, snapshot: $0, calendar: calendar) }).union([now])
-        let allDates = merged.sorted()
         let dailyRefresh = nextDailyRefresh(after: now, calendar: calendar)
-        guard allDates.count > DeadlineTimelinePlanner.maximumEntryCount else {
-            return (allDates, dailyRefresh)
+        let active = snapshots.filter { !$0.sourceDateText.isEmpty }
+        guard !active.isEmpty else { return ([now], dailyRefresh) }
+
+        // WidgetKit may defer a refresh. Cover the next week even for a distant deadline.
+        var priority: [Date: TimeInterval] = [now: 0]
+        var day = now
+        for _ in 1...7 {
+            guard let midnight = calendar.dateInterval(of: .day, for: day)?.end else { break }
+            priority[midnight] = .infinity
+            day = midnight
+        }
+        for snapshot in active {
+            if let end = snapshot.cutoff(in: calendar), end > now {
+                priority[end] = 0
+            }
+            guard snapshot.schedulesCountdown(in: calendar) else { continue }
+            let transitions = DeadlineTimelinePlanner.entryDates(
+                now: now, deadline: snapshot.deadlineDate, shouldScheduleCountdown: true, calendar: calendar
+            )
+            for date in transitions where date > now {
+                let distance = snapshot.deadlineDate.timeIntervalSince(date)
+                priority[date] = min(priority[date] ?? .infinity, distance)
+            }
         }
 
-        // Reload requests may be delayed, so both deadlines must still end their countdowns.
-        var retained = Set(snapshots.map { $0.cutoff(in: calendar) ?? $0.deadlineDate }).intersection(merged)
-        for date in allDates {
-            guard retained.count < DeadlineTimelinePlanner.maximumEntryCount else { break }
-            retained.insert(date)
-        }
-        let continuousHorizon = allDates.prefix { retained.contains($0) }.last ?? now
-        return (retained.sorted(), min(dailyRefresh, continuousHorizon))
+        let allDates = priority.keys.sorted()
+        let limit = DeadlineTimelinePlanner.maximumEntryCount
+        guard allDates.count > limit else { return (allDates, dailyRefresh) }
+
+        // Keep one step of forward progress, both deadlines and the closest countdown changes.
+        let ranked = allDates.dropFirst(2).sorted { priority[$0]! < priority[$1]! }
+        let retained = Set(allDates.prefix(2) + ranked.prefix(limit - 2))
+        let horizon = allDates.prefix { retained.contains($0) }.last ?? now
+        return (retained.sorted(), min(dailyRefresh, horizon))
     }
 
     static func nextDailyRefresh(
