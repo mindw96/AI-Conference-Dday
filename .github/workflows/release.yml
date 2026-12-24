@@ -17,7 +17,9 @@ permissions:
 jobs:
   validate:
     name: Validate release source
-    runs-on: macos-latest
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
 
     steps:
       - name: Resolve release tag
@@ -36,8 +38,18 @@ jobs:
         with:
           ref: ${{ steps.release_tag.outputs.tag }}
 
-      - name: Show Swift version
-        run: swift --version
+      - name: Verify Xcode 27.3 and macOS SDK
+        run: |
+          if [[ ! -d "$DEVELOPER_DIR" ]]; then
+            echo "::error::Xcode 27.3 is missing on this runner image ($ImageVersion)."
+            ls -d /Applications/Xcode*.app
+            exit 1
+          fi
+          xcodebuild -version
+          sdk="$(xcrun --sdk macosx --show-sdk-version)"
+          echo "macOS SDK $sdk"
+          [[ "$(xcodebuild -version | head -n 1)" == "Xcode 27.3" && "$sdk" == "27.3" ]]
+          swift --version
 
       - name: Run core checks
         run: |
