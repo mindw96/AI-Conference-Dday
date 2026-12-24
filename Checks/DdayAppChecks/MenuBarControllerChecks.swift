@@ -118,6 +118,19 @@ extension MenuBarController {
             controller.refreshTimer?.invalidate()
             NSStatusBar.system.removeStatusItem(controller.statusItem)
         }
+        let oldTimer = controller.refreshTimer
+        let minute = Calendar.current.dateInterval(of: .minute, for: Date())!.end
+        controller.startTimer(now: minute.addingTimeInterval(13.25))
+        let aligned = controller.refreshTimer
+        check(oldTimer?.isValid == false && aligned?.timeInterval == 60 &&
+              aligned?.fireDate == minute.addingTimeInterval(60),
+              "First tick aligns to the next whole minute")
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
+        let afterWake = controller.refreshTimer
+        check(aligned?.isValid == false && afterWake?.isValid == true, "Wake replaces the old timer")
+        NotificationCenter.default.post(name: .NSSystemClockDidChange, object: nil)
+        check(afterWake?.isValid == false && controller.refreshTimer?.isValid == true,
+              "Changing the system clock realigns the timer")
         let end = ISO8601DateFormatter().date(from: "2026-12-31T12:00:00Z")!
         let paper = ConferenceDeadline(id: "full-paper", label: "Paper", date: "2026-12-30",
                                        time: nil, timezone: "AoE", type: .submission, isPrimary: true)
