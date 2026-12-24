@@ -35,6 +35,8 @@ struct MobileDeadlineSummary: Identifiable {
     let subtitle: String
     let deadlineLabel: String
     let sourceDateText: String
+    let timeStatus: String?
+    var hasExactTime: Bool { timeStatus == nil }
     let websiteURL: URL?
     let sourceURL: URL?
     let source: MobileDeadlineSource
@@ -43,13 +45,15 @@ struct MobileDeadlineSummary: Identifiable {
     init(
         conference: Conference,
         deadline: ConferenceDeadline,
-        display: DeadlineDisplay
+        display: DeadlineDisplay,
+        korean: Bool
     ) {
         id = "\(conference.id)-\(deadline.id)"
         title = conference.name
         subtitle = conference.fullName
-        deadlineLabel = deadline.label
-        sourceDateText = "\(deadline.date) \(deadline.time ?? "23:59") \(deadline.timezone)"
+        deadlineLabel = ConferenceShortcutEntry(conference: conference, deadline: deadline).phase(korean: korean)
+        timeStatus = deadline.timeStatus(korean: korean)
+        sourceDateText = [deadline.date, deadline.time, deadline.timezone].compactMap { $0 }.joined(separator: " ")
         websiteURL = conference.websiteUrl
         sourceURL = conference.sourceUrl
         source = .conference(conferenceID: conference.id, deadlineID: deadline.id)
@@ -58,20 +62,35 @@ struct MobileDeadlineSummary: Identifiable {
 
     init(
         userDeadline: UserDeadline,
-        display: DeadlineDisplay
+        display: DeadlineDisplay,
+        korean: Bool
     ) {
         id = "custom-\(userDeadline.id)"
         title = userDeadline.name
         subtitle = userDeadline.label
         deadlineLabel = userDeadline.label
-        sourceDateText = "\(userDeadline.date) \(userDeadline.time ?? "23:59") \(userDeadline.timezone)"
+        timeStatus = userDeadline.deadline.timeStatus(korean: korean)
+        sourceDateText = [userDeadline.date, userDeadline.time, userDeadline.timezone].compactMap { $0 }.joined(separator: " ")
         websiteURL = nil
         sourceURL = nil
         source = .custom(id: userDeadline.id)
         self.display = display
     }
 
+    var widgetSnapshot: MobileWidgetDeadlineSnapshot {
+        let phaseID: String?
+        if case .conference(_, let id) = source { phaseID = id }
+        else { phaseID = nil }
+        return MobileWidgetDeadlineSnapshot(
+            title: title, deadlineText: display.text, deadlineLabel: deadlineLabel,
+            localDateText: localDateText, sourceDateText: sourceDateText,
+            deadlineDate: display.deadlineDate, updatedAt: Date(),
+            hasExactTime: hasExactTime, phaseID: phaseID
+        )
+    }
+
     var localDateText: String {
+        if let timeStatus { return "\(sourceDateText) · \(timeStatus)" }
         let dateText = display.deadlineDate.formatted(
             .dateTime
                 .month(.abbreviated)

@@ -12,6 +12,7 @@ enum DdayCoreChecks {
         try checkInvalidDeadlineTimeIsRejected()
         try checkMalformedDeadlineComponentsAreRejected()
         try checkLeapDayAndDefaultTimeRemainSupported()
+        try checkDateOnlyDisplay()
         try checkInvalidDeadlineTimezoneIsRejected()
         try checkInvalidStoredUserDeadlineTimezoneIsMigrated()
         try checkMenuBarGlassAppearancePersists()
@@ -265,6 +266,26 @@ enum DdayCoreChecks {
         try expect(actual == expected, "leap days and the default 23:59 AoE time must remain supported")
     }
 
+    private static func checkDateOnlyDisplay() throws {
+        let response = ConferenceDeadline(
+            id: "author-response", label: "Author Response Deadline", date: "2027-02-01",
+            time: nil, timezone: "AoE", type: .submission, isPrimary: false
+        )
+        let calculator = DeadlineCalculator()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try require(TimeZone(identifier: "Asia/Seoul"))
+        let midnight = try require(ISO8601DateFormatter().date(from: "2027-02-01T00:00:00+09:00"))
+        for (offset, expected) in [(-1, "D-1"), (0, "D-Day"), (86_399, "D-Day"), (86_400, "D+1")] {
+            let display = try calculator.display(
+                for: response, now: midnight.addingTimeInterval(TimeInterval(offset)), displayTimeZone: calendar.timeZone
+            )
+            try expect(calendar.isDate(display.deadlineDate, inSameDayAs: midnight), "keep the published date in Seoul")
+            try expect(display.text == expected, "a date alone must not trigger an hour or minute countdown")
+            try expect((display.remainingSeconds > 0) == (offset < 86_400), "date-only cutoff must be next midnight")
+        }
+        try expect(response.timeStatus(korean: true) == "시각 미공개", "unknown time is not an all-day event")
+    }
+
     private static func checkLiveDeadlines() throws {
         func deadline(time: String?, kind: DeadlineKind = .submission, date: String = "2027-01-22",
                       zone: String = "AoE") -> ConferenceDeadline {
@@ -322,9 +343,17 @@ enum DdayCoreChecks {
         let first = index.events(on: try day(2, 28))
         try expect(first.count == 1 && first[0].isAllDay && !first[0].isOngoing, "opening day must use the venue date")
         let leapDay = index.events(on: try day(2, 29))
-        try expect(leapDay.count == 1 && leapDay[0].isOngoing, "a paired conference must cover leap day")
+        try expect(leapDay.map { $0.deadline.id } == ["paper", "conference-start"] && leapDay[1].isOngoing,
+                   "date-only deadlines must share their published day with ongoing events")
         let march = index.events(on: try day(3, 1))
-        try expect(Set(march.map { $0.deadline.id }) == ["paper", "conference-start"], "AoE and ongoing events must share the local day")
+        try expect(march.count == 1 && march[0].isOngoing, "an unpublished AoE time must not shift to the next day")
+        let opening = try require(first.first?.deadline)
+        let openingDisplay = try DeadlineCalculator().display(for: opening, now: day(2, 28), displayTimeZone: calendar.timeZone)
+        try expect(openingDisplay.text == "D-Day" && opening.timeStatus(korean: false) == "All day",
+                   "all-day conference dates and countdowns must agree")
+        let entry = ConferenceShortcutEntry(conference: conference, deadline: opening)
+        try expect(entry.phase(korean: true) == "학회 시작" && entry.phase(korean: false) == opening.label,
+                   "the conference phase must use the requested language")
         let end = index.events(on: try day(3, 2))
         try expect(end.map { $0.deadline.id } == ["conference-end"] && !end[0].isOngoing, "last day must have one closing event")
         let after = index.events(on: try day(3, 5))

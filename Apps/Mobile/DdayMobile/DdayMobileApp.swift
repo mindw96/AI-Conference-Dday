@@ -11,6 +11,9 @@ struct DdayMobileApp: App {
                 .environmentObject(model)
                 .task(id: scenePhase) {
                     if scenePhase == .active {
+                        if let store = model.store {
+                            DeadlineActivityManager.shared.refresh(store, korean: model.text.korean)
+                        }
                         await model.refreshAfterActivation()
                     }
                 }

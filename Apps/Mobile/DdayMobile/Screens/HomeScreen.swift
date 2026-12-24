@@ -1,39 +1,40 @@
+import DdayCore
 import SwiftUI
 
 struct HomeScreen: View {
     @EnvironmentObject private var model: MobileAppModel
     @StateObject private var calendarWriter = MobileCalendarEventWriter()
     @State private var calendarAlert: CalendarAddAlert?
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         NavigationStack {
             TimelineView(.periodic(from: .now, by: 60)) { _ in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 24) {
-                        if let summary = model.featuredSummary {
-                            DeadlineHero(summary: summary)
-                        } else if let errorMessage = model.errorMessage {
-                            ContentUnavailableView(
-                                model.text.conferenceDataUnavailable,
-                                systemImage: "exclamationmark.triangle",
-                                description: Text(errorMessage)
-                            )
-                        } else {
-                            ContentUnavailableView(
-                                model.text.noMainDday,
-                                systemImage: "pin",
-                                description: Text(model.text.noMainDdayDescription)
-                            )
+                GeometryReader { geometry in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 24) {
+                            let main = model.featuredSummary
+                            let second = model.secondarySummary
+                            let wide = geometry.size.width >= 760 && size < .xxLarge && main != nil && second != nil
+                            let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 20))
+                                              : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+                            layout { featured(main, second) }
+                                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: [main?.id, second?.id])
+                            if model.errorMessage == nil {
+                                UpcomingDeadlinesSection(onAddToCalendar: addToCalendar)
+                            }
                         }
-
-                        if model.errorMessage == nil {
-                            UpcomingDeadlinesSection(onAddToCalendar: addToCalendar)
-                        }
+                        .padding()
                     }
-                    .padding()
                 }
             }
+            .safeAreaInset(edge: .bottom) { DeadlineChangeBanner() }
             .navigationTitle(model.text.homeTitle)
+            .sensoryFeedback(trigger: calendarAlert?.id) { _, id in
+                guard id != nil, let calendarAlert else { return nil }
+                return calendarAlert.saved ? .success : .error
+            }
             .alert(item: $calendarAlert) { alert in
                 Alert(
                     title: Text(alert.title),
@@ -41,6 +42,40 @@ struct HomeScreen: View {
                     dismissButton: .default(Text(model.text.ok))
                 )
             }
+        }
+    }
+
+    @ViewBuilder private func featured(_ main: MobileDeadlineSummary?, _ second: MobileDeadlineSummary?) -> some View {
+        if let summary = main {
+            DeadlineHero(summary: summary)
+        } else if let errorMessage = model.errorMessage {
+            ContentUnavailableView(
+                model.text.conferenceDataUnavailable,
+                systemImage: "exclamationmark.triangle",
+                description: Text(errorMessage)
+            )
+        } else {
+            ContentUnavailableView(
+                model.text.noMainDday,
+                systemImage: "pin",
+                description: Text(model.text.noMainDdayDescription)
+            )
+        }
+
+        if let summary = second {
+            DeadlineHero(summary: summary, isSecondary: true)
+        } else if model.secondarySource != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(model.text.secondaryDeadline).font(.headline)
+                Text(model.text.conferenceDataUnavailable).foregroundStyle(.secondary)
+                Button(model.text.removeSecondaryDday) {
+                    model.clearSecondarySelection()
+                }
+            }
+        } else if main != nil {
+            Text(model.text.secondaryDeadlineHint)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -58,7 +93,8 @@ struct HomeScreen: View {
                 try await calendarWriter.add(draft)
                 calendarAlert = CalendarAddAlert(
                     title: model.text.calendarEventAdded,
-                    message: draft.title
+                    message: draft.title,
+                    saved: true
                 )
             } catch MobileCalendarEventWriterError.accessDenied {
                 calendarAlert = CalendarAddAlert(
@@ -79,18 +115,33 @@ private struct CalendarAddAlert: Identifiable {
     let id = UUID()
     let title: String
     let message: String
+    var saved = false
 }
 
 private struct DeadlineHero: View {
     @EnvironmentObject private var model: MobileAppModel
     let summary: MobileDeadlineSummary
+    var isSecondary = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(model.text.mainDeadline)
-                .font(.subheadline)
-                .fontWeight(.semibold)
-                .foregroundStyle(.secondary)
+            HStack {
+                Text(isSecondary ? model.text.secondaryDeadline : model.text.mainDeadline)
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.secondary)
+                if isSecondary {
+                    Spacer()
+                    Button {
+                        model.clearSecondarySelection()
+                    } label: {
+                        Image(systemName: "minus.circle")
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel(model.text.removeSecondaryDday)
+                }
+            }
+            .frame(minHeight: 44, alignment: .leading)
 
             Text(summary.title)
                 .font(.title)
@@ -101,14 +152,23 @@ private struct DeadlineHero: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(summary.deadlineLabel)
                     .font(.headline)
-                Text(summary.localDateText)
+                if let status = summary.timeStatus {
+                    ViewThatFits(in: .horizontal) {
+                        Text(summary.localDateText).fixedSize()
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(summary.sourceDateText).lineLimit(1).minimumScaleFactor(0.6)
+                            Text(status)
+                        }
+                    }
                     .foregroundStyle(.secondary)
+                } else {
+                    Text(summary.localDateText).foregroundStyle(.secondary)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(20)
-        .background(.thinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
@@ -247,44 +307,149 @@ private struct UpcomingDeadlineRow: View {
     let summary: MobileDeadlineSummary
     let onAddToCalendar: (MobileDeadlineSummary) -> Void
 
+    @State private var presented: LiveDeadlineKey?
+    @Environment(\.dynamicTypeSize) private var size
+
     var body: some View {
-        HStack(spacing: 10) {
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 4))
+        layout {
             Button {
                 model.select(summary.source)
             } label: {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(summary.title)
-                            .fontWeight(.semibold)
-                        Text(summary.deadlineLabel)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    if model.isSelected(summary.source) || model.isSecondarySelected(summary.source) {
+                        let main = model.isSelected(summary.source)
+                        Label(main ? model.text.mainDeadline : model.text.secondaryDeadline,
+                              systemImage: main ? "pin.fill" : "2.circle.fill")
+                            .font(.caption.bold())
+                            .foregroundStyle(.tint)
                     }
-
-                    Spacer()
-
-                    Text(summary.display.text)
-                        .font(.headline.monospacedDigit())
+                    DeadlineRowLabel(title: summary.title, subtitle: summary.deadlineLabel, countdown: summary.display.text)
                 }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("upcoming.select.\(summary.id)")
+            .accessibilityHint(model.isSelected(summary.source) ? "" : model.text.setMainDday)
+            .accessibilityAddTraits(model.isSelected(summary.source) ? .isSelected : [])
+            .contextMenu { actions }
 
-            Button {
-                onAddToCalendar(summary)
-            } label: {
-                Image(systemName: "calendar.badge.plus")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+            HStack(spacing: size.isAccessibilitySize ? 20 : 4) {
+                Button {
+                    onAddToCalendar(summary)
+                } label: {
+                    Image(systemName: "calendar.badge.plus")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(model.text.addToCalendar)
+                Menu {
+                    actions
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(model.text.korean ? "\(summary.title) 더 보기" : "More for \(summary.title)")
+                .accessibilityIdentifier("upcoming.menu.\(summary.id)")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(model.text.addToCalendar)
+            .font(.title3)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         }
         .padding()
-        .background(Color(.secondarySystemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+        .sheet(item: $presented) { key in
+            if let store = model.store {
+                DeadlineDetailSheet(store: store, key: key, korean: model.text.korean)
+            }
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        if !model.isSelected(summary.source) {
+            Button(model.text.setMainDday, systemImage: "pin") { model.select(summary.source) }
+            if model.isSecondarySelected(summary.source) {
+                Button(model.text.removeSecondaryDday, systemImage: "minus.circle") { model.clearSecondarySelection() }
+            } else {
+                Button(model.text.setSecondaryDday, systemImage: "2.circle") { model.selectSecondary(summary.source) }
+            }
+        }
+        if case .conference(let id, let phase) = summary.source {
+            Button(model.text.korean ? "상세 보기" : "Details", systemImage: "info.circle") {
+                presented = LiveDeadlineKey(id, phase)
+            }
+        }
+        Button(model.text.addToCalendar, systemImage: "calendar.badge.plus") { onAddToCalendar(summary) }
+        if let url = summary.websiteURL, url.isWebURL {
+            Link(destination: url) { Label(model.text.openConferenceWebsite, systemImage: "safari") }
+        }
+    }
+}
+
+struct DeadlineRowLabel: View {
+    @Environment(\.dynamicTypeSize) private var size
+    let title: String
+    let subtitle: String?
+    let countdown: String?
+
+    var body: some View {
+        let vertical = size >= .xxLarge
+        let layout = vertical ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
+        layout {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).fontWeight(.semibold)
+                if let subtitle {
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let countdown {
+                Text(countdown)
+                    .font(.headline.monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .layoutPriority(1)
+            }
+        }
+        .multilineTextAlignment(.leading)
+    }
+}
+
+struct DeadlineChangeBanner: View {
+    @EnvironmentObject private var model: MobileAppModel
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        if let change = model.lastChange {
+            let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+            layout {
+                Text(change.message)
+                    .font(.subheadline)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack {
+                    Button(model.text.korean ? "실행 취소" : "Undo") { model.undoLastChange() }
+                        .accessibilityIdentifier("deadline.undo")
+                    Button { model.dismissChange(change.id) } label: {
+                        Image(systemName: "xmark").frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel(model.text.korean ? "닫기" : "Dismiss")
+                }
+                .fixedSize()
+            }
+            .padding(.horizontal)
+            .background(.regularMaterial)
+            .task(id: change.id) {
+                if voiceOver {
+                    AccessibilityNotification.Announcement(change.message).post()
+                    return
+                }
+                do { try await Task.sleep(for: .seconds(10)) } catch { return }
+                model.dismissChange(change.id)
+            }
+        }
     }
 }
 

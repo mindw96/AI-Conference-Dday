@@ -1,12 +1,14 @@
 import DdayCore
 import SwiftUI
 import UIKit
+import WidgetKit
 
 struct SettingsScreen: View {
     @EnvironmentObject private var model: MobileAppModel
-    private let swatchColumns = [
-        GridItem(.adaptive(minimum: 58, maximum: 72), spacing: 10)
-    ]
+    @Environment(\.dynamicTypeSize) private var size
+    private var swatchColumns: [GridItem] {
+        [GridItem(.adaptive(minimum: size.isAccessibilitySize ? 130 : 64), spacing: 10)]
+    }
 
     var body: some View {
         NavigationStack {
@@ -82,7 +84,7 @@ struct SettingsScreen: View {
                             }
                         }
 
-                        Divider()
+                        WidgetAppearancePreview()
 
                         VStack(alignment: .leading, spacing: 10) {
                             Text(model.text.widgetTextColor)
@@ -154,7 +156,74 @@ struct SettingsScreen: View {
     }
 }
 
+private struct WidgetAppearancePreview: View {
+    @EnvironmentObject private var model: MobileAppModel
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let palette = WidgetPalette(appearance: model.widgetAppearance, darkMode: colorScheme == .dark)
+        let korean = model.text.korean
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+
+        TimelineView(.everyMinute) { context in
+            VStack(alignment: .leading, spacing: 8) {
+                let content = ExpandedWidgetSelection(
+                    main: model.selectedSummary?.widgetSnapshot,
+                    secondary: model.secondarySummary?.widgetSnapshot
+                )
+                let title = korean ? "전체 색상 미리보기" : "Full Color Preview"
+                Text(content.first == nil ? (korean ? "미리보기 · 예시 일정" : "Preview · Example deadline") : title)
+                    .font(.subheadline.weight(.semibold))
+
+                Group {
+                    if let main = content.first, let secondary = content.second {
+                        DualDeadlineWidget(family: .systemMedium, main: main, secondary: secondary, palette: palette)
+                    } else {
+                        MediumDeadlineWidget(
+                            snapshot: content.first ?? example(korean: korean, now: context.date),
+                            palette: palette
+                        )
+                    }
+                }
+                .frame(maxWidth: 360, minHeight: 150)
+                .background(palette.background, in: shape)
+                .clipShape(shape)
+                .overlay {
+                    shape.strokeBorder(Color.secondary.opacity(0.25), lineWidth: 0.5)
+                    if model.widgetAppearance.background == .glass {
+                        shape.inset(by: 1).stroke(Color.white.opacity(0.58), lineWidth: 0.8)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .privacySensitive()
+
+                if palette.usesFallback {
+                    Label(
+                        korean
+                            ? "선택한 색은 배경과 구분하기 어려워 위젯에 검은색 또는 흰색 글씨로 표시됩니다."
+                            : "The selected color has low contrast. The widget uses black or white text for readability.",
+                        systemImage: "circle.lefthalf.filled"
+                    )
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func example(korean: Bool, now: Date) -> MobileWidgetDeadlineSnapshot {
+        let date = Calendar.current.date(byAdding: .day, value: 13, to: now) ?? now
+        let format = Date.FormatStyle(locale: Locale(identifier: korean ? "ko_KR" : "en_US")).month().day()
+        return MobileWidgetDeadlineSnapshot(
+            title: "ACL", deadlineText: "D-13", deadlineLabel: korean ? "본문 마감" : "Full Paper Deadline",
+            localDateText: date.formatted(format), sourceDateText: "", deadlineDate: date, updatedAt: now,
+            hasExactTime: false
+        )
+    }
+}
+
 private struct RGBColorEditor: View {
+    @Environment(\.dynamicTypeSize) private var size
     let title: String
     let rgbLabel: String
     let chooseColorLabel: String
@@ -162,13 +231,16 @@ private struct RGBColorEditor: View {
     let onChange: (MobileWidgetRGBColor) -> Void
 
     var body: some View {
+        let stacked = size >= .xxLarge
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                             : AnyLayout(HStackLayout(spacing: 10))
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
+            layout {
                 Text(title)
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                Spacer(minLength: 0)
+                if !stacked { Spacer(minLength: 0) }
 
                 Text("\(rgbLabel) · \(value.hexText)")
                     .font(.caption.monospacedDigit())
@@ -185,7 +257,7 @@ private struct RGBColorEditor: View {
                 .labelsHidden()
             }
 
-            HStack(spacing: 10) {
+            layout {
                 RGBChannelField(title: "R", value: channelBinding(\.red))
                 RGBChannelField(title: "G", value: channelBinding(\.green))
                 RGBChannelField(title: "B", value: channelBinding(\.blue))
@@ -260,9 +332,8 @@ private struct WidgetColorSwatch: View {
                 Text(title)
                     .font(.caption2)
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .frame(width: 58)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .buttonStyle(.plain)
@@ -277,13 +348,13 @@ private extension MobileWidgetBackground {
         case .system:
             return Color(.systemGray5)
         case .glass:
-            return customRGB.color.opacity(0.72)
+            return customRGB.color
         case .white:
             return .white
         case .black:
             return .black
         case .navy:
-            return Color(red: 0.07, green: 0.11, blue: 0.22)
+            return MobileWidgetRGBColor.navy.color
         }
     }
 
@@ -292,8 +363,10 @@ private extension MobileWidgetBackground {
         case .black, .navy:
             return .white
         case .glass:
-            return customRGB.swatchForeground
-        case .system, .white:
+            return customRGB.contrastingText.color
+        case .system:
+            return .primary
+        case .white:
             return .black
         }
     }
@@ -318,35 +391,18 @@ private extension MobileWidgetTextColor {
         case .black:
             return .white
         case .custom:
-            return customRGB.swatchForeground
-        case .automatic, .white:
+            return customRGB.contrastingText.color
+        case .automatic:
+            return .primary
+        case .white:
             return .black
         }
     }
 }
 
 private extension MobileWidgetRGBColor {
-    var color: Color {
-        Color(
-            .sRGB,
-            red: Double(red) / 255,
-            green: Double(green) / 255,
-            blue: Double(blue) / 255,
-            opacity: 1
-        )
-    }
-
     var hexText: String {
         String(format: "#%02X%02X%02X", red, green, blue)
-    }
-
-    var swatchForeground: Color {
-        let luminance = (
-            0.2126 * Double(red)
-                + 0.7152 * Double(green)
-                + 0.0722 * Double(blue)
-        ) / 255
-        return luminance > 0.58 ? .black : .white
     }
 
     init(color: Color) {

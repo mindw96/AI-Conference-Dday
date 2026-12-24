@@ -78,30 +78,14 @@ private struct ConferenceRow: View {
     var body: some View {
         let summary = model.summary(for: conference)
 
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(conference.name)
-                    .fontWeight(.semibold)
-                if let summary {
-                    Text(summary.deadlineLabel)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            Spacer()
-
-            if let summary {
-                Text(summary.display.text)
-                    .font(.headline.monospacedDigit())
-            }
-        }
+        DeadlineRowLabel(title: conference.name, subtitle: summary?.deadlineLabel, countdown: summary?.display.text)
     }
 }
 
 private struct ConferenceDetailScreen: View {
     @EnvironmentObject private var model: MobileAppModel
     let conference: Conference
+    @State private var presented: LiveDeadlineKey?
 
     var body: some View {
         List {
@@ -117,29 +101,21 @@ private struct ConferenceDetailScreen: View {
             Section(model.text.deadlines) {
                 ForEach(model.summaries(for: conference)) { summary in
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(summary.deadlineLabel)
-                                Text(summary.sourceDateText)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                        DeadlineRowLabel(title: summary.deadlineLabel,
+                                         subtitle: summary.hasExactTime ? summary.sourceDateText : summary.localDateText,
+                                         countdown: summary.display.text)
+
+                        DeadlineSelectionButtons(source: summary.source)
+                        if case .conference(let id, let deadlineID) = summary.source,
+                           let deadline = conference.deadline(id: deadlineID),
+                           let plan = LiveDeadlinePlan(deadline), plan.end > Date() {
+                            Button {
+                                presented = LiveDeadlineKey(id, deadlineID)
+                            } label: {
+                                Label(model.text.korean ? "실시간 현황" : "Live Activity", systemImage: "timer")
                             }
-
-                            Spacer()
-
-                            Text(summary.display.text)
-                                .font(.headline.monospacedDigit())
+                            .buttonStyle(.bordered)
                         }
-
-                        Button {
-                            model.select(summary.source)
-                        } label: {
-                            Label(
-                                model.isSelected(summary.source) ? model.text.selected : model.text.setMainDday,
-                                systemImage: model.isSelected(summary.source) ? "checkmark.circle.fill" : "pin"
-                            )
-                        }
-                        .buttonStyle(.bordered)
                     }
                     .padding(.vertical, 4)
                 }
@@ -154,7 +130,48 @@ private struct ConferenceDetailScreen: View {
                 }
             }
         }
+        .safeAreaInset(edge: .bottom) { DeadlineChangeBanner() }
         .navigationTitle(conference.name)
+        .sheet(item: $presented) { key in
+            if let store = model.store {
+                DeadlineDetailSheet(store: store, key: key, korean: model.text.korean)
+            }
+        }
+    }
+}
+
+struct DeadlineSelectionButtons: View {
+    @EnvironmentObject private var model: MobileAppModel
+    let source: MobileDeadlineSource
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                model.select(source)
+            } label: {
+                Label(
+                    model.isSelected(source) ? model.text.mainDeadline : model.text.setMainDday,
+                    systemImage: model.isSelected(source) ? "checkmark.circle.fill" : "pin"
+                )
+            }
+            .accessibilityAddTraits(model.isSelected(source) ? .isSelected : [])
+
+            if !model.isSelected(source) {
+                Button {
+                    if model.isSecondarySelected(source) {
+                        model.clearSecondarySelection()
+                    } else {
+                        model.selectSecondary(source)
+                    }
+                } label: {
+                    Label(
+                        model.isSecondarySelected(source) ? model.text.removeSecondaryDday : model.text.setSecondaryDday,
+                        systemImage: model.isSecondarySelected(source) ? "minus.circle" : "plus.circle"
+                    )
+                }
+            }
+        }
+        .buttonStyle(.bordered)
     }
 }
 

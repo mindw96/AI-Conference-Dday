@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -5,52 +6,74 @@ struct DeadlineWidgetEntry: TimelineEntry {
     let date: Date
     let snapshot: MobileWidgetDeadlineSnapshot
     let appearance: MobileWidgetAppearance
+    let secondarySnapshot: MobileWidgetDeadlineSnapshot?
+    let selection: DeadlineWidgetSelection
+
+    init(
+        date: Date,
+        snapshot: MobileWidgetDeadlineSnapshot,
+        appearance: MobileWidgetAppearance,
+        secondarySnapshot: MobileWidgetDeadlineSnapshot? = nil,
+        selection: DeadlineWidgetSelection = .main
+    ) {
+        self.date = date
+        self.snapshot = snapshot
+        self.appearance = appearance
+        self.secondarySnapshot = secondarySnapshot
+        self.selection = selection
+    }
 }
 
-struct DeadlineWidgetProvider: TimelineProvider {
+struct DeadlineWidgetProvider: AppIntentTimelineProvider {
     private let store = MobileWidgetSnapshotStore()
 
     func placeholder(in context: Context) -> DeadlineWidgetEntry {
-        DeadlineWidgetEntry(
-            date: Date(),
-            snapshot: .placeholder,
-            appearance: .standard
+        DeadlineWidgetEntry(date: Date(), snapshot: .placeholder, appearance: .standard)
+    }
+
+    func snapshot(for configuration: DeadlineWidgetConfigurationIntent, in context: Context) async -> DeadlineWidgetEntry {
+        let value = snapshots(for: configuration.selection, family: context.family)
+        let now = Date()
+        return DeadlineWidgetEntry(
+            date: now,
+            snapshot: value.main.refreshed(now: now),
+            appearance: store.loadAppearance(),
+            secondarySnapshot: value.secondary?.refreshed(now: now),
+            selection: value.selection
         )
     }
 
-    func getSnapshot(
-        in context: Context,
-        completion: @escaping (DeadlineWidgetEntry) -> Void
-    ) {
+    func timeline(for configuration: DeadlineWidgetConfigurationIntent, in context: Context) async -> Timeline<DeadlineWidgetEntry> {
         let now = Date()
-        completion(
-            DeadlineWidgetEntry(
-                date: now,
-                snapshot: (store.load() ?? .empty).refreshed(now: now),
-                appearance: store.loadAppearance()
-            )
-        )
-    }
-
-    func getTimeline(
-        in context: Context,
-        completion: @escaping (Timeline<DeadlineWidgetEntry>) -> Void
-    ) {
-        let now = Date()
-        let snapshot = store.load() ?? .empty
+        let value = snapshots(for: configuration.selection, family: context.family)
         let appearance = store.loadAppearance()
-        let entries = MobileWidgetTimelinePlanner.entryDates(
-            now: now,
-            snapshot: snapshot
-        ).map { entryDate in
+        let plan = MobileWidgetTimelinePlanner.timeline(
+            now: now, snapshots: [value.main, value.secondary].compactMap { $0 }
+        )
+        let entries = plan.dates.map { entryDate in
             DeadlineWidgetEntry(
                 date: entryDate,
-                snapshot: snapshot.refreshed(now: entryDate),
-                appearance: appearance
+                snapshot: value.main.refreshed(now: entryDate),
+                appearance: appearance,
+                secondarySnapshot: value.secondary?.refreshed(now: entryDate),
+                selection: value.selection
             )
         }
-        let nextRefresh = MobileWidgetTimelinePlanner.nextDailyRefresh(after: now)
-        completion(Timeline(entries: entries, policy: .after(nextRefresh)))
+        return Timeline(entries: entries, policy: .after(plan.nextRefresh))
+    }
+
+    private func snapshots(
+        for selection: DeadlineWidgetSelection, family: WidgetFamily
+    ) -> (main: MobileWidgetDeadlineSnapshot, secondary: MobileWidgetDeadlineSnapshot?, selection: DeadlineWidgetSelection) {
+        let main = store.load()
+        let secondary = store.loadSecondary()
+        switch family {
+        case .systemMedium, .systemLarge, .systemExtraLarge:
+            let content = ExpandedWidgetSelection(main: main, secondary: secondary)
+            return (content.first ?? .empty, content.second, content.firstSlot)
+        default:
+            return (selection == .main ? main ?? .empty : secondary ?? .emptySecondary, nil, selection)
+        }
     }
 }
 
@@ -58,11 +81,13 @@ struct DeadlineWidget: Widget {
     let kind = "DdayDeadlineWidget"
 
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: DeadlineWidgetProvider()) { entry in
+        AppIntentConfiguration(kind: kind, intent: DeadlineWidgetConfigurationIntent.self, provider: DeadlineWidgetProvider()) { entry in
             DeadlineWidgetView(entry: entry)
         }
         .configurationDisplayName("Dday")
-        .description("Shows your selected conference deadline.")
+        .description(Locale.current.language.languageCode?.identifier == "ko"
+                     ? "큰 위젯에는 두 일정을, 작은 위젯과 잠금 화면에는 선택한 일정을 표시합니다."
+                     : "Shows both deadlines in larger widgets. Choose a deadline for small and Lock Screen widgets.")
         .supportedFamilies([
             .systemSmall,
             .systemMedium,
@@ -79,7 +104,12 @@ struct DeadlineWidget: Widget {
 private struct DeadlineWidgetView: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.widgetRenderingMode) private var renderingMode
+    @Environment(\.colorScheme) private var colorScheme
     let entry: DeadlineWidgetEntry
+
+    private var palette: WidgetPalette {
+        WidgetPalette(appearance: entry.appearance, renderingMode: renderingMode, darkMode: colorScheme == .dark)
+    }
 
     var body: some View {
         switch family {
@@ -87,42 +117,55 @@ private struct DeadlineWidgetView: View {
             withWidgetBackground {
                 SmallDeadlineWidget(
                     snapshot: entry.snapshot,
-                    appearance: entry.appearance
+                    palette: palette
                 )
             }
         case .systemMedium:
             withWidgetBackground {
-                MediumDeadlineWidget(
-                    snapshot: entry.snapshot,
-                    appearance: entry.appearance
-                )
+                if let secondary = entry.secondarySnapshot {
+                    DualDeadlineWidget(family: family, main: entry.snapshot, secondary: secondary, palette: palette)
+                } else {
+                    MediumDeadlineWidget(
+                        snapshot: entry.snapshot,
+                        palette: palette
+                    )
+                }
             }
         case .systemLarge:
             withWidgetBackground {
-                LargeDeadlineWidget(
-                    snapshot: entry.snapshot,
-                    appearance: entry.appearance
-                )
+                if let secondary = entry.secondarySnapshot {
+                    DualDeadlineWidget(family: family, main: entry.snapshot, secondary: secondary, palette: palette)
+                } else {
+                    LargeDeadlineWidget(
+                        snapshot: entry.snapshot,
+                        palette: palette,
+                        selection: entry.selection
+                    )
+                }
             }
         case .systemExtraLarge:
             withWidgetBackground {
-                ExtraLargeDeadlineWidget(
-                    snapshot: entry.snapshot,
-                    appearance: entry.appearance
-                )
+                if let secondary = entry.secondarySnapshot {
+                    DualDeadlineWidget(family: family, main: entry.snapshot, secondary: secondary, palette: palette)
+                } else {
+                    ExtraLargeDeadlineWidget(
+                        snapshot: entry.snapshot,
+                        palette: palette,
+                        selection: entry.selection
+                    )
+                }
             }
         case .accessoryCircular:
             CircularDeadlineWidget(snapshot: entry.snapshot)
         case .accessoryRectangular:
             RectangularDeadlineWidget(snapshot: entry.snapshot)
         case .accessoryInline:
-            Text("\(entry.snapshot.title) \(entry.snapshot.deadlineText)")
-                .font(.headline)
+            InlineDeadlineWidget(snapshot: entry.snapshot)
         default:
             withWidgetBackground {
                 SmallDeadlineWidget(
                     snapshot: entry.snapshot,
-                    appearance: entry.appearance
+                    palette: palette
                 )
             }
         }
@@ -142,50 +185,21 @@ private struct DeadlineWidgetView: View {
                 }
             }
             .containerBackground(for: .widget) {
-                WidgetBackgroundView(appearance: entry.appearance)
+                palette.background
             }
-    }
-}
-
-private struct WidgetBackgroundView: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let appearance: MobileWidgetAppearance
-
-    var body: some View {
-        switch appearance.background {
-        case .system:
-            Color(uiColor: .systemBackground)
-        case .glass:
-            ZStack {
-                Color(uiColor: .systemBackground)
-                appearance.backgroundRGB.widgetColor
-                    .opacity(colorScheme == .dark ? 0.2 : 0.11)
-            }
-        case .white:
-            Color.white
-        case .black:
-            Color.black
-        case .navy:
-            Color(red: 0.07, green: 0.11, blue: 0.22)
-        }
     }
 }
 
 private struct SmallDeadlineWidget: View {
-    @Environment(\.widgetRenderingMode) private var renderingMode
     let snapshot: MobileWidgetDeadlineSnapshot
-    let appearance: MobileWidgetAppearance
-
-    private var palette: WidgetPalette {
-        WidgetPalette(appearance: appearance, renderingMode: renderingMode)
-    }
+    let palette: WidgetPalette
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(snapshot.title)
                 .font(.system(size: 28, weight: .bold, design: .default))
                 .fontWeight(.bold)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.4)
                 .lineLimit(1)
                 .foregroundStyle(palette.primary)
 
@@ -209,72 +223,20 @@ private struct SmallDeadlineWidget: View {
     }
 }
 
-private struct MediumDeadlineWidget: View {
-    @Environment(\.widgetRenderingMode) private var renderingMode
-    let snapshot: MobileWidgetDeadlineSnapshot
-    let appearance: MobileWidgetAppearance
-
-    private var palette: WidgetPalette {
-        WidgetPalette(appearance: appearance, renderingMode: renderingMode)
-    }
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(snapshot.title)
-                    .font(.system(size: 38, weight: .bold, design: .default))
-                    .fontWeight(.bold)
-                    .minimumScaleFactor(0.65)
-                    .lineLimit(1)
-                    .foregroundStyle(palette.primary)
-
-                Text(snapshot.deadlineLabel)
-                    .font(.callout)
-                    .foregroundStyle(palette.secondary)
-                    .minimumScaleFactor(0.7)
-                    .lineLimit(1)
-
-                Text(snapshot.localDateText)
-                    .font(.caption2)
-                    .foregroundStyle(palette.secondary)
-                    .minimumScaleFactor(0.5)
-                    .lineLimit(1)
-            }
-            .layoutPriority(1)
-
-            Spacer(minLength: 0)
-
-            Text(snapshot.deadlineText)
-                .font(.system(size: 66, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .widgetAccentable()
-                .minimumScaleFactor(0.45)
-                .lineLimit(1)
-                .layoutPriority(2)
-                .foregroundStyle(palette.primary)
-        }
-        .padding(12)
-    }
-}
-
 private struct LargeDeadlineWidget: View {
-    @Environment(\.widgetRenderingMode) private var renderingMode
     let snapshot: MobileWidgetDeadlineSnapshot
-    let appearance: MobileWidgetAppearance
-
-    private var palette: WidgetPalette {
-        WidgetPalette(appearance: appearance, renderingMode: renderingMode)
-    }
+    let palette: WidgetPalette
+    var selection: DeadlineWidgetSelection = .main
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Main D-Day")
+            Text(selection.displayTitle)
                 .font(.headline)
                 .foregroundStyle(palette.secondary)
 
             Text(snapshot.title)
                 .font(.system(size: 52, weight: .bold, design: .default))
-                .minimumScaleFactor(0.65)
+                .minimumScaleFactor(0.4)
                 .lineLimit(1)
                 .foregroundStyle(palette.primary)
 
@@ -309,56 +271,52 @@ private struct LargeDeadlineWidget: View {
 }
 
 private struct ExtraLargeDeadlineWidget: View {
-    @Environment(\.widgetRenderingMode) private var renderingMode
     let snapshot: MobileWidgetDeadlineSnapshot
-    let appearance: MobileWidgetAppearance
-
-    private var palette: WidgetPalette {
-        WidgetPalette(appearance: appearance, renderingMode: renderingMode)
-    }
+    let palette: WidgetPalette
+    var selection: DeadlineWidgetSelection = .main
 
     var body: some View {
-        HStack(alignment: .center, spacing: 24) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Main D-Day")
-                    .font(.title3)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(palette.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(selection.displayTitle)
+                .font(.headline)
+                .foregroundStyle(palette.secondary)
 
-                Text(snapshot.title)
-                    .font(.system(size: 64, weight: .bold, design: .default))
-                    .minimumScaleFactor(0.65)
-                    .lineLimit(1)
-                    .foregroundStyle(palette.primary)
-
-                Text(snapshot.deadlineLabel)
-                    .font(.title2)
-                    .fontWeight(.semibold)
-                    .minimumScaleFactor(0.7)
-                    .lineLimit(1)
-                    .foregroundStyle(palette.primary)
-
-                Text(snapshot.localDateText)
-                    .font(.title3)
-                    .minimumScaleFactor(0.6)
-                    .lineLimit(1)
-                    .foregroundStyle(palette.secondary)
-            }
-            .layoutPriority(1)
-
-            Spacer(minLength: 0)
-
-            Text(snapshot.deadlineText)
-                .font(.system(size: 126, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .widgetAccentable()
-                .minimumScaleFactor(0.45)
+            Text(snapshot.title)
+                .font(.system(size: 48, weight: .bold))
+                .minimumScaleFactor(0.4)
                 .lineLimit(1)
-                .layoutPriority(2)
                 .foregroundStyle(palette.primary)
+
+            HStack(alignment: .center, spacing: 24) {
+                Text(snapshot.deadlineText)
+                    .font(.system(size: 96, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .widgetAccentable()
+                    .minimumScaleFactor(0.35)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .foregroundStyle(palette.primary)
+
+                VStack(alignment: .trailing, spacing: 6) {
+                    Text(snapshot.deadlineLabel)
+                        .font(.title3)
+                        .fontWeight(.semibold)
+                        .minimumScaleFactor(0.6)
+                        .lineLimit(2)
+                        .foregroundStyle(palette.primary)
+
+                    Text(snapshot.localDateText)
+                        .font(.callout)
+                        .minimumScaleFactor(0.5)
+                        .lineLimit(2)
+                        .foregroundStyle(palette.secondary)
+                }
+                .multilineTextAlignment(.trailing)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        .padding(30)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .padding(20)
     }
 }
 
@@ -368,18 +326,22 @@ private struct CircularDeadlineWidget: View {
     var body: some View {
         VStack(spacing: 2) {
             Text(snapshot.title)
-                .font(.caption)
+                .font(.caption2)
                 .fontWeight(.bold)
-                .minimumScaleFactor(0.65)
+                .minimumScaleFactor(0.3)
                 .lineLimit(1)
 
             Text(snapshot.deadlineText)
-                .font(.title3)
+                .font(.headline)
                 .fontWeight(.bold)
                 .monospacedDigit()
-                .minimumScaleFactor(0.45)
+                .minimumScaleFactor(0.3)
                 .lineLimit(1)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(10)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(snapshot.title), \(snapshot.deadlineText), \(snapshot.deadlineLabel)")
     }
 }
 
@@ -388,94 +350,132 @@ private struct RectangularDeadlineWidget: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("\(snapshot.title) \(snapshot.deadlineText)")
-                .font(.title3)
+            Text(snapshot.title)
+                .font(.headline)
                 .fontWeight(.bold)
-                .monospacedDigit()
-                .minimumScaleFactor(0.65)
+                .minimumScaleFactor(0.35)
                 .lineLimit(1)
 
-            Text(snapshot.deadlineLabel)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .minimumScaleFactor(0.7)
+            Text(snapshot.deadlineText)
+                .font(.title2)
+                .fontWeight(.bold)
+                .monospacedDigit()
+                .minimumScaleFactor(0.5)
                 .lineLimit(1)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(snapshot.title), \(snapshot.deadlineText), \(snapshot.deadlineLabel)")
+    }
+}
+
+private struct InlineDeadlineWidget: View {
+    let snapshot: MobileWidgetDeadlineSnapshot
+
+    var body: some View {
+        // WidgetKit only supports one line here; keep the countdown visible first.
+        Text("\(snapshot.deadlineText) · \(snapshot.title)")
+            .font(.headline)
+            .minimumScaleFactor(0.4)
+            .lineLimit(1)
+            .accessibilityLabel("\(snapshot.title), \(snapshot.deadlineText)")
+    }
+}
+
+private enum DeadlineWidgetPreview {
+    static let naacl = entry(title: "NAACL", days: 13)
+    static let longName = entry(title: "INTERSPEECH", days: 365)
+
+    static let dual = DeadlineWidgetEntry(
+        date: naacl.date,
+        snapshot: naacl.snapshot,
+        appearance: .standard,
+        secondarySnapshot: entry(title: "ICML", days: 21).snapshot
+    )
+    static let second = DeadlineWidgetEntry(
+        date: dual.date,
+        snapshot: dual.secondarySnapshot!,
+        appearance: .standard,
+        selection: .secondary
+    )
+
+    private static func entry(title: String, days: Int) -> DeadlineWidgetEntry {
+        let date = Date(timeIntervalSince1970: 1_790_726_400)
+        let deadline = date.addingTimeInterval(TimeInterval(days) * 24 * 60 * 60)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "MMM d 'at' h:mm a 'UTC'"
+        return DeadlineWidgetEntry(
+            date: date,
+            snapshot: MobileWidgetDeadlineSnapshot(
+                title: title,
+                deadlineText: "D-\(days)",
+                deadlineLabel: "Full Paper Deadline",
+                localDateText: formatter.string(from: deadline),
+                sourceDateText: deadline.ISO8601Format(),
+                deadlineDate: deadline,
+                updatedAt: date
+            ),
+            appearance: .standard
+        )
     }
 }
 
 #Preview(as: .systemSmall) {
     DeadlineWidget()
 } timeline: {
-    DeadlineWidgetEntry(date: Date(), snapshot: .placeholder, appearance: .standard)
+    DeadlineWidgetPreview.naacl
+    DeadlineWidgetPreview.longName
+}
+
+#Preview(as: .systemMedium) {
+    DeadlineWidget()
+} timeline: {
+    DeadlineWidgetPreview.dual
+    DeadlineWidgetPreview.naacl
+    DeadlineWidgetPreview.longName
 }
 
 #Preview(as: .systemLarge) {
     DeadlineWidget()
 } timeline: {
-    DeadlineWidgetEntry(date: Date(), snapshot: .placeholder, appearance: .standard)
+    DeadlineWidgetPreview.dual
+    DeadlineWidgetPreview.naacl
+    DeadlineWidgetPreview.longName
 }
 
 #Preview(as: .systemExtraLarge) {
     DeadlineWidget()
 } timeline: {
-    DeadlineWidgetEntry(date: Date(), snapshot: .placeholder, appearance: .standard)
+    DeadlineWidgetPreview.dual
+    DeadlineWidgetPreview.naacl
+    DeadlineWidgetPreview.longName
+}
+
+#Preview(as: .accessoryCircular) {
+    DeadlineWidget()
+} timeline: {
+    DeadlineWidgetPreview.naacl
+    DeadlineWidgetPreview.longName
 }
 
 #Preview(as: .accessoryRectangular) {
     DeadlineWidget()
 } timeline: {
-    DeadlineWidgetEntry(date: Date(), snapshot: .placeholder, appearance: .standard)
+    DeadlineWidgetPreview.naacl
+    DeadlineWidgetPreview.longName
 }
 
-private struct WidgetPalette {
-    let primary: Color
-    let secondary: Color
-
-    init(
-        appearance: MobileWidgetAppearance,
-        renderingMode: WidgetRenderingMode
-    ) {
-        guard renderingMode == .fullColor else {
-            primary = .primary
-            secondary = .secondary
-            return
-        }
-
-        switch appearance.textColor {
-        case .automatic:
-            switch appearance.background {
-            case .system, .glass:
-                primary = .primary
-                secondary = .secondary
-            case .white:
-                primary = .black
-                secondary = .black.opacity(0.58)
-            case .black, .navy:
-                primary = .white
-                secondary = .white.opacity(0.7)
-            }
-        case .black:
-            primary = .black
-            secondary = .black.opacity(0.58)
-        case .white:
-            primary = .white
-            secondary = .white.opacity(0.7)
-        case .custom:
-            primary = appearance.textRGB.widgetColor
-            secondary = appearance.textRGB.widgetColor.opacity(0.68)
-        }
-    }
+#Preview(as: .accessoryInline) {
+    DeadlineWidget()
+} timeline: {
+    DeadlineWidgetPreview.naacl
+    DeadlineWidgetPreview.longName
 }
 
-private extension MobileWidgetRGBColor {
-    var widgetColor: Color {
-        Color(
-            .sRGB,
-            red: Double(red) / 255,
-            green: Double(green) / 255,
-            blue: Double(blue) / 255,
-            opacity: 1
-        )
-    }
+#Preview("Second deadline", as: .accessoryRectangular) {
+    DeadlineWidget()
+} timeline: {
+    DeadlineWidgetPreview.second
 }

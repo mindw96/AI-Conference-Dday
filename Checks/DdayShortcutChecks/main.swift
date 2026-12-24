@@ -46,10 +46,13 @@ precondition(!selected.text(now: now, timeZone: seoul, includeDayCount: false, k
 
 let dayOnly = catalog.matching("ICML 2027 Notification")[0].text(now: now, timeZone: seoul, korean: true)
 precondition(dayOnly.contains("2027-01-22 AoE") && dayOnly.contains("시각 미공개") && !dayOnly.contains("23:59"))
-precondition(catalog.upcoming(days: 1, now: now, timeZone: seoul).isEmpty)
-precondition(catalog.upcoming(days: 2, now: now, timeZone: seoul).map(\.deadline.id) == ["full-paper", "notification"])
+precondition(dayOnly.contains("D-Day"))
+precondition(catalog.upcoming(days: 1, now: now, timeZone: seoul).map(\.deadline.id) == ["notification"])
+precondition(catalog.upcoming(days: 2, now: now, timeZone: seoul).map(\.deadline.id) == ["notification", "full-paper"])
+let nextDay = try Date("2027-01-22T15:00:00Z", strategy: .iso8601)
+precondition(catalog.upcoming(days: 1, now: nextDay, timeZone: seoul).map(\.deadline.id) == ["full-paper"])
 let cutoff = try Date("2027-01-23T11:59:00Z", strategy: .iso8601)
-precondition(catalog.upcoming(days: 1, now: cutoff, timeZone: seoul).map(\.deadline.id) == ["notification"])
+precondition(catalog.upcoming(days: 1, now: cutoff, timeZone: seoul).isEmpty)
 precondition(catalog.upcoming(days: 1, now: cutoff.addingTimeInterval(60), timeZone: seoul).isEmpty)
 
 let spring = ConferenceDeadline(id: "full-paper", label: "Full paper",

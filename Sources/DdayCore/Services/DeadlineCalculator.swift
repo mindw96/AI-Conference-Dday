@@ -33,7 +33,7 @@ public struct DeadlineCalculator: Sendable {
         now: Date = Date(),
         displayTimeZone: TimeZone = .current
     ) throws -> DeadlineDisplay {
-        let deadlineDate = try date(for: deadline)
+        let deadlineDate = try calendarDate(for: deadline, timeZone: displayTimeZone)
 
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = displayTimeZone
@@ -41,10 +41,12 @@ public struct DeadlineCalculator: Sendable {
         let todayStart = calendar.startOfDay(for: now)
         let deadlineStart = calendar.startOfDay(for: deadlineDate)
         let days = calendar.dateComponents([.day], from: todayStart, to: deadlineStart).day ?? 0
-        let remainingSeconds = deadlineDate.timeIntervalSince(now)
+        // Date-only events stay upcoming through the whole day, including the last minute.
+        let cutoff = deadline.time == nil ? calendar.dateInterval(of: .day, for: deadlineDate)?.end : nil
+        let remainingSeconds = (cutoff ?? deadlineDate).timeIntervalSince(now)
 
         let text: String
-        if days == 0 && remainingSeconds > 0 {
+        if deadline.time != nil && days == 0 && remainingSeconds > 0 {
             text = countdownText(for: remainingSeconds)
         } else if days > 0 {
             text = "D-\(days)"
@@ -62,6 +64,14 @@ public struct DeadlineCalculator: Sendable {
         )
     }
 
+    /// Exact times denote instants. For a date alone, keep the published day in the
+    /// viewer's calendar. Its end-of-day sorting anchor must never be shown as a clock time.
+    public func calendarDate(for deadline: ConferenceDeadline, timeZone: TimeZone = .current) throws -> Date {
+        let source = try resolvedTimeZone(deadline.timezone)
+        return try date(for: deadline, timezone: deadline.time == nil ? timeZone : source)
+    }
+
+    /// Legacy source-zone date for validation and callers that require the 23:59 default.
     public func date(for deadline: ConferenceDeadline) throws -> Date {
         try date(for: deadline, timezone: resolvedTimeZone(deadline.timezone))
     }
