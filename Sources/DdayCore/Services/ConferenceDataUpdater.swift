@@ -22,15 +22,21 @@ public struct ConferenceDataUpdater: @unchecked Sendable {
         self.cacheURL = cacheURL ?? Self.defaultCacheURL(fileManager: fileManager)
     }
 
-    public func loadPreferred(bundledURL: URL) throws -> ConferenceStore {
+    public func loadPreferred(bundledURL: URL?) throws -> ConferenceStore {
         if fileManager.fileExists(atPath: cacheURL.path) {
             do {
-                return try ConferenceStore.load(from: cacheURL)
+                let cache = try ConferenceStore.load(from: cacheURL)
+                if let bundledURL, let bundle = try? ConferenceStore.load(from: bundledURL),
+                   bundle.latestSourceCheck > cache.latestSourceCheck {
+                    return bundle
+                }
+                return cache
             } catch {
                 try? fileManager.removeItem(at: cacheURL)
             }
         }
 
+        guard let bundledURL else { throw CocoaError(.fileNoSuchFile) }
         return try ConferenceStore.load(from: bundledURL)
     }
 

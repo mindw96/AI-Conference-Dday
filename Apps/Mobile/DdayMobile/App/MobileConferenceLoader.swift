@@ -13,10 +13,7 @@ struct MobileConferenceLoader {
     }
 
     func loadPreferredStore() throws -> ConferenceStore {
-        guard let url = Bundle.main.url(forResource: "conferences", withExtension: "json") else {
-            throw MobileConferenceLoaderError.missingBundledData
-        }
-
+        let url = Bundle.main.url(forResource: "conferences", withExtension: "json")
         return try updater.loadPreferred(bundledURL: url)
     }
 

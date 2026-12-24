@@ -12,17 +12,31 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.time.LocalDate
 
-class ConferenceRepository(context: Context) {
-    private val appContext = context.applicationContext
-    private val cacheFile = File(appContext.filesDir, CACHE_FILENAME)
+class ConferenceRepository internal constructor(
+    private val cacheFile: File,
+    private val openAsset: (String) -> InputStream,
+) {
+    constructor(context: Context) : this(
+        File(context.applicationContext.filesDir, CACHE_FILENAME),
+        context.applicationContext.assets::open,
+    )
+
     private val atomicCacheFile = AtomicFile(cacheFile)
 
     suspend fun load(): List<Conference> = withContext(Dispatchers.IO) {
-        loadCached() ?: loadBundled()
+        val cache = loadCached() ?: return@withContext loadBundled()
+        val bundle = try {
+            loadBundled()
+        } catch (_: Exception) {
+            return@withContext cache
+        }
+        if (bundle.latestSourceCheck() > cache.latestSourceCheck()) bundle else cache
     }
 
     suspend fun refresh(): List<Conference> = withContext(Dispatchers.IO) {
@@ -58,6 +72,9 @@ class ConferenceRepository(context: Context) {
         }
     }
 
+    // ISO dates sort chronologically. An empty catalog has no check date.
+    private fun List<Conference>.latestSourceCheck(): String = maxOfOrNull { it.sourceCheckedAt }.orEmpty()
+
     private fun loadCached(): List<Conference>? {
         if (!cacheFile.isFile) {
             return null
@@ -74,7 +91,7 @@ class ConferenceRepository(context: Context) {
     }
 
     private fun loadBundled(): List<Conference> =
-        appContext.assets.open(ASSET_FILENAME)
+        openAsset(ASSET_FILENAME)
             .bufferedReader()
             .use { parse(it.readText()) }
 
@@ -110,7 +127,9 @@ class ConferenceRepository(context: Context) {
             location = json.getString("location"),
             websiteUrl = json.getString("websiteUrl").validatedWebUrl(),
             sourceUrl = json.getString("sourceUrl").validatedWebUrl(),
-            sourceCheckedAt = json.getString("sourceCheckedAt"),
+            sourceCheckedAt = json.getString("sourceCheckedAt").also {
+                require(it.length == 10 && LocalDate.parse(it).year > 0)
+            },
             timezone = json.getString("timezone"),
             deadlines = buildList(deadlines.length()) {
                 for (index in 0 until deadlines.length()) {
@@ -131,7 +150,7 @@ class ConferenceRepository(context: Context) {
             isPrimary = json.optBoolean("isPrimary", false),
         )
 
-    private fun readLimited(input: java.io.InputStream): ByteArray {
+    private fun readLimited(input: InputStream): ByteArray {
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
         var total = 0

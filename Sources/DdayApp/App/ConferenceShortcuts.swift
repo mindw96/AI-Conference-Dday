@@ -11,7 +11,7 @@ private enum ShortcutData {
         #if SWIFT_PACKAGE
         if url == nil { url = Bundle.module.url(forResource: "conferences", withExtension: "json") }
         #endif
-        guard let url, let store = try? ConferenceDataUpdater().loadPreferred(bundledURL: url) else {
+        guard let store = try? ConferenceDataUpdater().loadPreferred(bundledURL: url) else {
             throw LookupError.catalogUnavailable
         }
         return ConferenceShortcutCatalog(store: store)

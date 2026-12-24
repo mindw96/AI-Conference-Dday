@@ -121,7 +121,10 @@ data/conferences.json
 ```
 
 Every conference entry should include a source URL and the date when the source
-was checked.
+was checked. When correcting a conference, update its `sourceCheckedAt` field
+(`YYYY-MM-DD`). Apple and Android compare the latest check date in each catalog
+and use the bundle only if it is newer. The cache wins ties, so corrections
+that share the same latest date cannot be distinguished.
 
 ## Privacy
 
