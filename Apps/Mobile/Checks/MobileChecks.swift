@@ -85,6 +85,7 @@ private enum MobileChecks {
         try await checkDisableDuringAuthorization()
         try await checkDisableDuringPermissionCheck()
         try await checkDisabledModelClearsPendingReminders()
+        try checkCustomDeadlineDefault()
         try checkCustomDeadlineSurvivesCatalogFailure()
         try await checkWatchSelectionSurvivesCatalogFailure()
         try await checkWatchClearsWithoutSelection()
@@ -97,7 +98,7 @@ private enum MobileChecks {
         try await checkDualSelectionRemindersAreDeduplicated()
         try await checkSnapshotTimePrecision()
         try await checkConferencePeriods()
-        print("PASS: 21 mobile regression checks")
+        print("PASS: 22 mobile regression checks")
     }
 
     private static func expect(_ value: @autoclosure () -> Bool, _ message: String) throws {
@@ -272,6 +273,18 @@ private enum MobileChecks {
             try expect(!model.notificationsEnabled && !defaults.bool(forKey: "mobileNotificationsEnabled"), "Late permission checks must preserve the latest preference")
             try expect(model.notificationMessage == model.text.notificationsDisabled, "Stale refresh must not replace the disabled status")
         }
+    }
+
+    private static func checkCustomDeadlineDefault() throws {
+        let now = date("2030-09-20T00:05:02+09:00")
+        let initial = MobileAppModel.defaultCustomDeadlineDate(now: now, calendar: calendar)
+        try expect(initial == date("2030-09-20T23:59:00+09:00"), "New deadlines should start at 23:59 today")
+
+        var pacific = calendar
+        pacific.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let spring = date("2027-03-14T00:05:00-08:00")
+        let adjusted = MobileAppModel.defaultCustomDeadlineDate(now: spring, calendar: pacific)
+        try expect(adjusted == date("2027-03-14T23:59:00-07:00"), "Keep 23:59 across a DST change")
     }
 
     private static func checkCustomDeadlineSurvivesCatalogFailure() throws {

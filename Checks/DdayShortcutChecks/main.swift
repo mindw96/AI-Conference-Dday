@@ -36,6 +36,18 @@ precondition(catalog.matching("ACL").count == 1)
 precondition(catalog.matching("unknown").isEmpty)
 precondition(!catalog.entries.contains(where: { $0.deadline.id == "conference-start" }))
 
+let search = ConferenceShortcutCatalog(store: ConferenceStore(conferences: [
+    conference("NeurIPS", 2026, [abstract, full]),
+    conference("IJCAI-ECAI", 2026, [full]),
+    conference("IJCAI", 2027, [abstract]),
+    conference("NEUR", 2027, [full])
+]))
+precondition(search.matching("neur").map { $0.conference.name } == ["NEUR", "NeurIPS", "NeurIPS"])
+precondition(search.matching("nEuR 2026년 초").map { $0.deadline.id } == ["abstract"])
+precondition(search.matching("IJCAI").map { $0.conference.name } == ["IJCAI", "IJCAI-ECAI"])
+precondition(search.matching("eurips").isEmpty)
+precondition(catalog.matching("mach lea 2027").count == 3)
+
 let selected = catalog.matching("ICML 2027 Full paper")[0]
 let english = selected.text(now: now, timeZone: seoul, korean: false)
 let korean = selected.text(now: now, timeZone: seoul, korean: true)
