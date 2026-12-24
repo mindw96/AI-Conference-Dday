@@ -55,6 +55,12 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
         configureStatusItem()
         observeDisplayPreferences()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(resyncClock(_:)), name: NSWorkspace.didWakeNotification, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(resyncClock(_:)), name: .NSSystemClockDidChange, object: nil
+        )
         refresh()
         startTimer()
     }
@@ -80,9 +86,17 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         statusItem.menu = menu
     }
 
-    private func startTimer() {
+    @objc private func resyncClock(_ notification: Notification) {
+        startTimer()
+        refresh()
+    }
+
+    private func startTimer(now: Date = Date()) {
+        refreshTimer?.invalidate()
+        let nextMinute = (floor(now.timeIntervalSinceReferenceDate / 60) + 1) * 60
         let timer = Timer(
-            timeInterval: 60,
+            fire: Date(timeIntervalSinceReferenceDate: nextMinute),
+            interval: 60,
             repeats: true
         ) { [weak self] _ in
             Task { @MainActor in
