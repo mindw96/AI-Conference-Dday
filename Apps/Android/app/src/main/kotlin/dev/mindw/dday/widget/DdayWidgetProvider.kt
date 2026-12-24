@@ -1,5 +1,6 @@
 package dev.mindw.dday.widget
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -27,13 +28,32 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import java.time.Instant
+import java.time.ZonedDateTime
+import java.util.TimeZone
+
+internal fun nextWidgetMidnight(now: ZonedDateTime): Instant =
+    now.toLocalDate().plusDays(1).atStartOfDay(now.zone).toInstant()
 
 class DdayWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action in refreshActions) {
+            // The broadcast can arrive while this process still caches the previous device zone.
+            if (intent.action == Intent.ACTION_TIMEZONE_CHANGED) TimeZone.setDefault(null)
             updateAll(context)
         }
+    }
+
+    private fun midnightIntent(context: Context): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            0,
+            Intent(context, DdayWidgetProvider::class.java).setAction(ACTION_MIDNIGHT),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    override fun onDisabled(context: Context) {
+        context.getSystemService(AlarmManager::class.java)?.cancel(midnightIntent(context))
     }
 
     override fun onUpdate(
@@ -41,6 +61,12 @@ class DdayWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
+        // DATE_CHANGED can skip manifest receivers. Replace one inexact alarm for all widget IDs.
+        context.getSystemService(AlarmManager::class.java)?.set(
+            AlarmManager.RTC,
+            nextWidgetMidnight(ZonedDateTime.now()).toEpochMilli(),
+            midnightIntent(context),
+        )
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
@@ -122,8 +148,10 @@ class DdayWidgetProvider : AppWidgetProvider() {
 
     companion object {
         private const val TAG = "DdayWidget"
+        private const val ACTION_MIDNIGHT = "dev.mindw.dday.widget.MIDNIGHT"
         private val refreshActions = setOf(
-            Intent.ACTION_DATE_CHANGED,
+            ACTION_MIDNIGHT,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_LOCALE_CHANGED,

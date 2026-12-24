@@ -11,8 +11,9 @@ information architecture and reads the same public conference JSON contract.
 - Conference and custom deadline calendar intents
 - Manual conference-list refresh with HTTPS and 5 MB safeguards
 - Korean, English, and system-language modes
-- Resizable home-screen widget with 30-minute fallback updates and immediate
-  refreshes after date, time, time-zone, or locale changes
+- Resizable home-screen widget with an inexact local midnight alarm, 30-minute
+  fallback updates and refreshes after clock, time zone or locale changes.
+  Android may defer the alarm while the device sleeps.
 - Widget background and text-color choices matching the iOS settings
 
 ## Build
