@@ -95,10 +95,7 @@ struct WatchDeadlineState: Codable, Equatable, Sendable {
         for snapshot: MobileWidgetDeadlineSnapshot?, now: Date = Date(), calendar: Calendar = .current
     ) -> String {
         guard let snapshot else { return "--" }
-        let days = calendar.dateComponents(
-            [.day], from: calendar.startOfDay(for: now),
-            to: snapshot.calendarDay(in: calendar)
-        ).day ?? 0
+        let days = snapshot.dayCount(now: now, calendar: calendar)
         return days > 0 ? "D-\(days)" : days < 0 ? "D+\(-days)" : "D-Day"
     }
 
@@ -126,7 +123,7 @@ struct WatchDeadlineState: Codable, Equatable, Sendable {
             guard fields.allSatisfy({ $0.count <= 4_096 }),
                   !snapshot.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   !snapshot.sourceDateText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  [snapshot.deadlineDate, snapshot.updatedAt].allSatisfy({
+                  [snapshot.deadlineDate, snapshot.updatedAt, snapshot.sourceDayEnd].compactMap({ $0 }).allSatisfy({
                       $0.timeIntervalSince1970.isFinite &&
                       (-62_135_596_800..<253_402_300_800).contains($0.timeIntervalSince1970)
                   }) else { throw StateError.invalidPayload }
@@ -140,9 +137,17 @@ struct WatchDeadlineState: Codable, Equatable, Sendable {
 }
 
 enum WatchDeadlineTimeline {
-    static func entryDates(now: Date, calendar: Calendar = .current) -> [Date] {
+    static func entryDates(now: Date, snapshot: MobileWidgetDeadlineSnapshot? = nil,
+                           calendar: Calendar = .current) -> [Date] {
         let midnight = calendar.startOfDay(for: now)
-        return [now] + (1...7).compactMap { calendar.date(byAdding: .day, value: $0, to: midnight) }
+        var dates = [now] + (1...7).compactMap { calendar.date(byAdding: .day, value: $0, to: midnight) }
+        // Keep the weekly .atEnd refresh even when a selected deadline is months away.
+        if let end = snapshot?.cutoff(in: calendar), let horizon = dates.last,
+           end > now, end < horizon, !dates.contains(end) {
+            dates.append(end)
+            dates.sort()
+        }
+        return dates
     }
 }
 
@@ -199,6 +204,7 @@ struct WatchDeadlineStore {
     ) -> Bool {
         lhs?.title == rhs?.title && lhs?.deadlineDate == rhs?.deadlineDate &&
         lhs?.deadlineLabel == rhs?.deadlineLabel && lhs?.sourceDateText == rhs?.sourceDateText &&
-        lhs?.hasExactTime == rhs?.hasExactTime && lhs?.phaseID == rhs?.phaseID
+        lhs?.hasExactTime == rhs?.hasExactTime && lhs?.phaseID == rhs?.phaseID &&
+        lhs?.sourceDayEnd == rhs?.sourceDayEnd
     }
 }

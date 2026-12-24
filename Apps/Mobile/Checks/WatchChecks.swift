@@ -113,6 +113,16 @@ private enum WatchChecks {
                    "A date-only event must advance at local midnight")
         try expect(state(event).relevanceInterval(for: .main, now: now) == nil,
                    "Date-only events have no scheduled relevance window")
+        let cutoff = date("2026-11-08T12:00:00Z")
+        event.sourceDayEnd = cutoff
+        let current = try WatchDeadlineState.decode(state(event).encoded())
+        try expect(current.dayText(now: cutoff.addingTimeInterval(-1), calendar: calendar()) == "D-Day",
+                   "An AoE submission remains due on the Watch")
+        try expect(current.dayText(now: cutoff, calendar: calendar()) == "D+1", "Watch must expire at the cutoff")
+        let dates = WatchDeadlineTimeline.entryDates(now: now, snapshot: event, calendar: calendar())
+        try expect(dates.contains(cutoff) && dates == Array(Set(dates)).sorted(), "One chronologically ordered cutoff")
+        event.sourceDayEnd = Date(timeIntervalSince1970: 253_402_300_800)
+        try expectFailure("Reject out-of-range cutoff") { _ = try state(event).encoded() }
     }
 
     private static func checkSameConferencePhases() throws {

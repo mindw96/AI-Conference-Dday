@@ -71,6 +71,15 @@ private enum DualWidgetChecks {
             try expect(MobileWidgetTimelinePlanner.entryDates(now: now, snapshot: event, calendar: seoul) == [now],
                        "Date-only deadlines do not need countdown transitions")
         }
+        var paper = event
+        let cutoff = ISO8601DateFormatter().date(from: "2026-11-12T12:00:00Z")!
+        paper.sourceDayEnd = cutoff
+        let stored = try JSONDecoder().decode(MobileWidgetDeadlineSnapshot.self, from: JSONEncoder().encode(paper))
+        let before = stored.refreshed(now: cutoff.addingTimeInterval(-1), calendar: seoul)
+        try expect(before.deadlineText == "D-Day" && before.sourceDayEnd == cutoff, "A late AoE paper remains due")
+        try expect(before.refreshed(now: cutoff, calendar: seoul).deadlineText == "D+1", "Advance at the exact cutoff")
+        try expect(MobileWidgetTimelinePlanner.timeline(now: now, snapshots: [stored], calendar: seoul).dates.contains(cutoff),
+                   "The snapshot needs its AoE cutoff in the timeline")
         var noTime = snapshot("ICML", minutes: 25)
         noTime.hasExactTime = false
         try expect(noTime.refreshed(now: now, calendar: calendar).deadlineText == "D-Day",
