@@ -48,6 +48,19 @@ precondition(search.matching("IJCAI").map { $0.conference.name } == ["IJCAI", "I
 precondition(search.matching("eurips").isEmpty)
 precondition(catalog.matching("mach lea 2027").count == 3)
 
+let icme = ConferenceDeadline(id: "full-paper", label: "Full Paper", date: "2026-12-30", time: nil,
+                              timezone: "AoE", type: .submission, isPrimary: true)
+let latePaper = ConferenceShortcutCatalog(store: ConferenceStore(conferences: [conference("ICME", 2027, [icme])]))
+let morning = try Date("2026-12-31T00:00:00Z", strategy: .iso8601)
+let icmeCutoff = try Date("2026-12-31T12:00:00Z", strategy: .iso8601)
+for instant in [morning, icmeCutoff.addingTimeInterval(-1)] {
+    let due = latePaper.upcoming(days: 1, now: instant, timeZone: seoul)
+    precondition(due.count == 1)
+    let text = due[0].text(now: instant, timeZone: seoul, korean: false)
+    precondition(text.contains("D-Day") && text.contains("2026-12-30 AoE") && !text.contains("23:59"))
+}
+precondition(latePaper.upcoming(days: 1, now: icmeCutoff, timeZone: seoul).isEmpty)
+
 let selected = catalog.matching("ICML 2027 Full paper")[0]
 let english = selected.text(now: now, timeZone: seoul, korean: false)
 let korean = selected.text(now: now, timeZone: seoul, korean: true)

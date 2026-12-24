@@ -119,8 +119,12 @@ private enum WatchChecks {
         try expect(current.dayText(now: cutoff.addingTimeInterval(-1), calendar: calendar()) == "D-Day",
                    "An AoE submission remains due on the Watch")
         try expect(current.dayText(now: cutoff, calendar: calendar()) == "D+1", "Watch must expire at the cutoff")
-        let dates = WatchDeadlineTimeline.entryDates(now: now, snapshot: event, calendar: calendar())
+        let dates = WatchDeadlineTimeline.timeline(now: now, snapshot: event, calendar: calendar()).dates
         try expect(dates.contains(cutoff) && dates == Array(Set(dates)).sorted(), "One chronologically ordered cutoff")
+        let early = date("2026-10-01T04:00:00Z")
+        let plan = WatchDeadlineTimeline.timeline(now: early, snapshot: event, calendar: calendar())
+        try expect(plan.dates.last == cutoff && plan.nextRefresh == date("2026-10-07T15:00:00Z"),
+                   "A distant cutoff must not postpone the seven-midnight refresh")
         event.sourceDayEnd = Date(timeIntervalSince1970: 253_402_300_800)
         try expectFailure("Reject out-of-range cutoff") { _ = try state(event).encoded() }
     }
@@ -162,7 +166,7 @@ private enum WatchChecks {
             ("2026-11-07T03:00:00Z", "Asia/Seoul", "2026-11-07T15:00:00Z", 24.0)
         ] {
             let localCalendar = calendar(zone)
-            let dates = WatchDeadlineTimeline.entryDates(now: date(now), calendar: localCalendar)
+            let dates = WatchDeadlineTimeline.timeline(now: date(now), calendar: localCalendar).dates
             try expect(dates.count == 8, "Timeline must contain now and seven following midnights")
             try expect(dates.first == date(now) && dates[1] == date(firstMidnight), "Timeline must begin now and refresh at the next local midnight")
             try expect(dates[2].timeIntervalSince(dates[1]) == dayLength * 3600, "Timeline must respect DST's actual day length")
@@ -172,7 +176,7 @@ private enum WatchChecks {
             }
         }
         let midnight = date("2026-11-07T15:00:00Z")
-        let dates = WatchDeadlineTimeline.entryDates(now: midnight, calendar: calendar())
+        let dates = WatchDeadlineTimeline.timeline(now: midnight, calendar: calendar()).dates
         try expect(dates[1] == date("2026-11-08T15:00:00Z"), "Building at midnight must not duplicate the current entry")
     }
 
