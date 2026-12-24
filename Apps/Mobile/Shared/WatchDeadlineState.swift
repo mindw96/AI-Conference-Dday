@@ -137,17 +137,16 @@ struct WatchDeadlineState: Codable, Equatable, Sendable {
 }
 
 enum WatchDeadlineTimeline {
-    static func entryDates(now: Date, snapshot: MobileWidgetDeadlineSnapshot? = nil,
-                           calendar: Calendar = .current) -> [Date] {
-        let midnight = calendar.startOfDay(for: now)
-        var dates = [now] + (1...7).compactMap { calendar.date(byAdding: .day, value: $0, to: midnight) }
-        // Keep the weekly .atEnd refresh even when a selected deadline is months away.
-        if let end = snapshot?.cutoff(in: calendar), let horizon = dates.last,
-           end > now, end < horizon, !dates.contains(end) {
+    static func timeline(now: Date, snapshot: MobileWidgetDeadlineSnapshot? = nil,
+                         calendar: Calendar = .current) -> (dates: [Date], nextRefresh: Date) {
+        var dates = [now] + MobileWidgetTimelinePlanner.nextSevenMidnights(after: now, calendar: calendar)
+        let nextRefresh = dates.last ?? now
+        // A distant cutoff must not postpone the weekly refresh.
+        if let end = snapshot?.cutoff(in: calendar), end > now, !dates.contains(end) {
             dates.append(end)
             dates.sort()
         }
-        return dates
+        return (dates, nextRefresh)
     }
 }
 

@@ -156,11 +156,8 @@ enum MobileWidgetTimelinePlanner {
 
         // WidgetKit may defer a refresh. Cover the next week even for a distant deadline.
         var priority: [Date: TimeInterval] = [now: 0]
-        var day = now
-        for _ in 1...7 {
-            guard let midnight = calendar.dateInterval(of: .day, for: day)?.end else { break }
+        for midnight in nextSevenMidnights(after: now, calendar: calendar) {
             priority[midnight] = .infinity
-            day = midnight
         }
         for snapshot in active {
             if let end = snapshot.cutoff(in: calendar), end > now {
@@ -185,6 +182,15 @@ enum MobileWidgetTimelinePlanner {
         let retained = Set(allDates.prefix(2) + ranked.prefix(limit - 2))
         let horizon = allDates.prefix { retained.contains($0) }.last ?? now
         return (retained.sorted(), min(dailyRefresh, horizon))
+    }
+
+    static func nextSevenMidnights(after now: Date, calendar: Calendar) -> [Date] {
+        var dates: [Date] = []
+        for _ in 1...7 {
+            guard let midnight = calendar.dateInterval(of: .day, for: dates.last ?? now)?.end else { break }
+            dates.append(midnight)
+        }
+        return dates
     }
 
     static func nextDailyRefresh(
