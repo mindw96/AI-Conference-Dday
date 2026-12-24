@@ -50,6 +50,8 @@ class AppStrings(language: AppLanguage) {
     val delete = if (korean) "삭제" else "Delete"
     val addToCalendar = if (korean) "캘린더에 추가" else "Add to Calendar"
     val calendarUnavailable = if (korean) "캘린더 앱을 열 수 없습니다." else "No Calendar app is available."
+    val addConferencePeriod = if (korean) "학회 기간을 캘린더에 추가" else "Add Conference Period to Calendar"
+    val chooseVenue = if (korean) "개최지 선택" else "Choose a Venue"
     val conferencePeriod = if (korean) "학회 기간" else "Conference Period"
     val localTime = if (korean) "현지 시간" else "Local Time"
     val sourceTime = if (korean) "원본 시간" else "Source Time"

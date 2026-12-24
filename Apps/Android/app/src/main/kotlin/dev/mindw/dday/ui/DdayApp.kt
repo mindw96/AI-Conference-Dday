@@ -31,6 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -75,6 +76,7 @@ import dev.mindw.dday.model.AppLanguage
 import dev.mindw.dday.model.CalendarEventDraft
 import dev.mindw.dday.model.Conference
 import dev.mindw.dday.model.ConferenceSubcategory
+import dev.mindw.dday.model.DeadlineKind
 import dev.mindw.dday.model.DeadlineSource
 import dev.mindw.dday.model.DeadlineSummary
 import dev.mindw.dday.model.WidgetBackground
@@ -102,11 +104,15 @@ fun DdayApp(viewModel: DdayViewModel = viewModel()) {
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
 
-    val addToCalendar: (DeadlineSummary) -> Unit = { summary ->
-        val draft = viewModel.calendarDraft(summary)
+    var venueChoices by remember { mutableStateOf(emptyList<CalendarEventDraft>()) }
+    fun insert(draft: CalendarEventDraft?) {
         if (draft == null || !openCalendar(context, draft)) {
             scope.launch { snackbarHostState.showSnackbar(strings.calendarUnavailable) }
         }
+    }
+    val addToCalendar: (DeadlineSummary) -> Unit = { summary ->
+        val drafts = viewModel.calendarDrafts(summary)
+        if (drafts.size > 1) venueChoices = drafts else insert(drafts.firstOrNull())
     }
 
     Scaffold(
@@ -164,6 +170,7 @@ fun DdayApp(viewModel: DdayViewModel = viewModel()) {
                     state = state,
                     viewModel = viewModel,
                     strings = strings,
+                    onAddToCalendar = addToCalendar,
                 )
 
                 AppTab.Custom -> CustomScreen(
@@ -179,6 +186,26 @@ fun DdayApp(viewModel: DdayViewModel = viewModel()) {
                 )
             }
         }
+    }
+
+    if (venueChoices.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { venueChoices = emptyList() },
+            title = { Text(strings.chooseVenue) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    venueChoices.forEach { draft ->
+                        TextButton(onClick = {
+                            venueChoices = emptyList()
+                            insert(draft)
+                        }) { Text(draft.title) }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { venueChoices = emptyList() }) { Text(strings.cancel) }
+            },
+        )
     }
 }
 
@@ -450,6 +477,7 @@ private fun ConferencesScreen(
     state: DdayUiState,
     viewModel: DdayViewModel,
     strings: AppStrings,
+    onAddToCalendar: (DeadlineSummary) -> Unit,
 ) {
     var selectedConference by remember { mutableStateOf<Conference?>(null) }
 
@@ -541,6 +569,7 @@ private fun ConferencesScreen(
             strings = strings,
             isSelected = viewModel::isSelected,
             onSelect = viewModel::select,
+            onAddToCalendar = onAddToCalendar,
             onDismiss = { selectedConference = null },
         )
     }
@@ -601,6 +630,7 @@ private fun ConferenceDetailSheet(
     strings: AppStrings,
     isSelected: (DeadlineSource) -> Boolean,
     onSelect: (DeadlineSource) -> Unit,
+    onAddToCalendar: (DeadlineSummary) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -626,6 +656,13 @@ private fun ConferenceDetailSheet(
                         text = "${conference.location} · ${conference.year}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    summaries.firstOrNull {
+                        it.kind == DeadlineKind.ConferenceStart || it.kind == DeadlineKind.ConferenceEnd
+                    }?.let { period ->
+                        OutlinedButton(onClick = { onAddToCalendar(period) }) {
+                            Text(strings.addConferencePeriod)
+                        }
+                    }
                 }
             }
 
