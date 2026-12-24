@@ -13,14 +13,28 @@ permissions:
 jobs:
   check-and-build:
     name: Check and build
-    runs-on: macos-latest
+    runs-on: xcode-27
 
     steps:
       - name: Check out repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
-      - name: Show Swift version
-        run: swift --version
+      - name: Verify Xcode and macOS SDK (prefer 27.3)
+        run: |
+          version=27.3
+          if [[ ! -d /Applications/Xcode_27.3.app/Contents/Developer ]]; then
+            # Keep existing CI running during the hosted image rollout.
+            # Release Validation always requires the full 27.3 SDK.
+            echo "::warning::Xcode 27.3 is missing on image $ImageVersion. Using 27.2 for CI only."
+            version=27.2
+          fi
+          export DEVELOPER_DIR="/Applications/Xcode_${version}.app/Contents/Developer"
+          xcodebuild -version
+          sdk="$(xcrun --sdk macosx --show-sdk-version)"
+          echo "macOS SDK $sdk"
+          [[ "$(xcodebuild -version | head -n 1)" == "Xcode $version" && "$sdk" == "$version" ]]
+          swift --version
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
 
       - name: Run core checks
         run: |
