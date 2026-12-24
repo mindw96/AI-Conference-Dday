@@ -9,6 +9,9 @@ struct DdayMobileApp: App {
         WindowGroup {
             MobileRootView()
                 .environmentObject(model)
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .background { model.flushWidgetAppearanceReload() }
+                }
                 .task(id: scenePhase) {
                     if scenePhase == .active {
                         if let store = model.store {
