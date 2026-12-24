@@ -96,6 +96,15 @@ private struct ConferenceDetailScreen: View {
                     Text("\(conference.location) - \(conference.year)")
                         .foregroundStyle(.secondary)
                 }
+                if conference.deadlines.contains(where: { $0.type == .conferenceStart || $0.type == .conferenceEnd }) {
+                    CalendarExport { add in
+                        Button {
+                            add(model.conferencePeriodCalendarEventDrafts(for: conference))
+                        } label: {
+                            Label(model.text.addConferencePeriod, systemImage: "calendar.badge.plus")
+                        }
+                    }
+                }
             }
 
             Section(model.text.deadlines) {

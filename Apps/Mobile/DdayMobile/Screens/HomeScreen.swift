@@ -3,8 +3,6 @@ import SwiftUI
 
 struct HomeScreen: View {
     @EnvironmentObject private var model: MobileAppModel
-    @StateObject private var calendarWriter = MobileCalendarEventWriter()
-    @State private var calendarAlert: CalendarAddAlert?
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -22,7 +20,11 @@ struct HomeScreen: View {
                             layout { featured(main, second) }
                                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: [main?.id, second?.id])
                             if model.errorMessage == nil {
-                                UpcomingDeadlinesSection(onAddToCalendar: addToCalendar)
+                                CalendarExport { add in
+                                    UpcomingDeadlinesSection { summary in
+                                        add(model.calendarEventDrafts(for: summary))
+                                    }
+                                }
                             }
                         }
                         .padding()
@@ -31,17 +33,6 @@ struct HomeScreen: View {
             }
             .safeAreaInset(edge: .bottom) { DeadlineChangeBanner() }
             .navigationTitle(model.text.homeTitle)
-            .sensoryFeedback(trigger: calendarAlert?.id) { _, id in
-                guard id != nil, let calendarAlert else { return nil }
-                return calendarAlert.saved ? .success : .error
-            }
-            .alert(item: $calendarAlert) { alert in
-                Alert(
-                    title: Text(alert.title),
-                    message: Text(alert.message),
-                    dismissButton: .default(Text(model.text.ok))
-                )
-            }
         }
     }
 
@@ -78,9 +69,45 @@ struct HomeScreen: View {
                 .foregroundStyle(.secondary)
         }
     }
+}
 
-    private func addToCalendar(_ summary: MobileDeadlineSummary) {
-        guard let draft = model.calendarEventDraft(for: summary) else {
+struct CalendarExport<Content: View>: View {
+    @EnvironmentObject private var model: MobileAppModel
+    @StateObject private var calendarWriter = MobileCalendarEventWriter()
+    @State private var calendarAlert: CalendarAddAlert?
+    @State private var venueChoices: [MobileCalendarEventDraft] = []
+    let content: (@escaping ([MobileCalendarEventDraft]) -> Void) -> Content
+
+    var body: some View {
+        content(addToCalendar)
+            .sensoryFeedback(trigger: calendarAlert?.id) { _, id in
+                guard id != nil, let calendarAlert else { return nil }
+                return calendarAlert.saved ? .success : .error
+            }
+            .confirmationDialog(
+                model.text.chooseVenue,
+                isPresented: Binding(
+                    get: { !venueChoices.isEmpty },
+                    set: { if !$0 { venueChoices = [] } }
+                ),
+                titleVisibility: .visible
+            ) {
+                ForEach(Array(venueChoices.enumerated()), id: \.offset) { _, draft in
+                    Button(draft.title) { saveToCalendar(draft) }
+                }
+                Button(model.text.cancel, role: .cancel) {}
+            }
+            .alert(item: $calendarAlert) { alert in
+                Alert(
+                    title: Text(alert.title),
+                    message: Text(alert.message),
+                    dismissButton: .default(Text(model.text.ok))
+                )
+            }
+    }
+
+    private func addToCalendar(_ drafts: [MobileCalendarEventDraft]) {
+        guard let draft = drafts.first else {
             calendarAlert = CalendarAddAlert(
                 title: model.text.calendarEventAddFailed,
                 message: model.text.conferenceDataUnavailable
@@ -88,6 +115,14 @@ struct HomeScreen: View {
             return
         }
 
+        if drafts.count > 1 {
+            venueChoices = drafts
+        } else {
+            saveToCalendar(draft)
+        }
+    }
+
+    private func saveToCalendar(_ draft: MobileCalendarEventDraft) {
         Task { @MainActor in
             do {
                 try await calendarWriter.add(draft)

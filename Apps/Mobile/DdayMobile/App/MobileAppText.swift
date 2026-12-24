@@ -73,6 +73,8 @@ struct MobileAppText {
             : "Calendar access was not granted. Please allow Dday calendar access in iOS Settings."
     }
     var calendarEventAddFailed: String { korean ? "캘린더 추가 실패" : "Could not add to Calendar" }
+    var addConferencePeriod: String { korean ? "학회 기간을 캘린더에 추가" : "Add Conference Period to Calendar" }
+    var chooseVenue: String { korean ? "개최지 선택" : "Choose a Venue" }
     var conferencePeriod: String { korean ? "학회 기간" : "Conference Period" }
     var localTime: String { korean ? "로컬 시간" : "Local Time" }
     var sourceTime: String { korean ? "원본 시간" : "Source Time" }

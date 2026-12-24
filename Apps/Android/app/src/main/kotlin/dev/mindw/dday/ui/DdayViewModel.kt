@@ -271,7 +271,7 @@ class DdayViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun calendarDraft(summary: DeadlineSummary): CalendarEventDraft? {
+    fun calendarDrafts(summary: DeadlineSummary): List<CalendarEventDraft> {
         val strings = AppStrings(state.value.language)
         val source = summary.source
         if (source is DeadlineSource.ConferenceSource &&
@@ -280,52 +280,17 @@ class DdayViewModel(application: Application) : AndroidViewModel(application) {
         ) {
             val conference =
                 state.value.conferences.firstOrNull { it.id == source.conferenceId }
-                    ?: return null
-            return conferencePeriodDraft(conference, strings)
+                    ?: return emptyList()
+            return conferencePeriodDrafts(conference, strings)
         }
 
-        return summary.calendarEventDraft(
-            description = buildString {
-                append("${strings.localTime}: ${summary.localDateText(strings.locale)}")
-                append("\n${strings.sourceTime}: ${summary.sourceDateText}")
-                summary.websiteUrl?.let {
-                    append("\n${strings.conferenceWebsiteLabel}: $it")
-                }
-            },
-        )
-    }
-
-    private fun conferencePeriodDraft(
-        conference: Conference,
-        strings: AppStrings,
-    ): CalendarEventDraft? {
-        val start = conference.deadlines.firstOrNull {
-            it.type == DeadlineKind.ConferenceStart
-        }
-        val end = conference.deadlines.firstOrNull {
-            it.type == DeadlineKind.ConferenceEnd
-        }
-        val anchor = start ?: end ?: return null
-
-        val firstDay = runCatching { LocalDate.parse((start ?: anchor).date) }.getOrNull()
-            ?: return null
-        val lastDay = runCatching { LocalDate.parse((end ?: anchor).date) }.getOrNull()
-            ?: return null
-        val orderedStart = minOf(firstDay, lastDay)
-        val orderedEnd = maxOf(firstDay, lastDay).plusDays(1)
-
-        return CalendarEventDraft(
-            title = "${conference.name} - ${strings.conferencePeriod}",
-            startMillis = orderedStart.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-            endMillis = orderedEnd.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-            allDay = true,
-            description = buildString {
-                append(conference.fullName)
-                if (conference.location.isNotBlank()) append("\n${conference.location}")
-                append("\n${conference.websiteUrl}")
-            },
-            url = conference.websiteUrl,
-        )
+        return listOf(summary.calendarEventDraft(description = buildString {
+            append("${strings.localTime}: ${summary.localDateText(strings.locale)}")
+            append("\n${strings.sourceTime}: ${summary.sourceDateText}")
+            summary.websiteUrl?.let {
+                append("\n${strings.conferenceWebsiteLabel}: $it")
+            }
+        }))
     }
 
     private fun summaryForSource(source: DeadlineSource): DeadlineSummary? =
@@ -470,4 +435,51 @@ class DdayViewModel(application: Application) : AndroidViewModel(application) {
         }.getOrDefault(emptyList())
     }
 
+}
+
+internal fun conferencePeriodDrafts(
+    conference: Conference,
+    strings: AppStrings,
+): List<CalendarEventDraft> {
+    val starts = conference.deadlines.filter { it.type == DeadlineKind.ConferenceStart }
+    val pairs = starts.mapNotNull { start ->
+        if (start.id != "conference-start" && !start.id.endsWith("-conference-start")) return@mapNotNull null
+        val endId = start.id.removeSuffix("start") + "end"
+        val end = conference.deadlines.firstOrNull { it.type == DeadlineKind.ConferenceEnd && it.id == endId }
+        end?.let { start to it }
+    }
+    val anchor = starts.firstOrNull()
+        ?: conference.deadlines.firstOrNull { it.type == DeadlineKind.ConferenceEnd }
+        ?: return emptyList()
+    val primary = pairs.firstOrNull { it.first.id == "conference-start" }
+        ?: pairs.firstOrNull() ?: (anchor to anchor)
+    val periods = listOf(primary) + pairs.filter { it != primary && it.first.id != "main-conference-start" }
+    val description = buildString {
+        append(conference.fullName)
+        if (conference.location.isNotBlank()) append("\n${conference.location}")
+        append("\n${conference.websiteUrl}")
+    }
+    return periods.mapNotNull { (start, end) ->
+        val firstDay = runCatching { LocalDate.parse(start.date) }.getOrNull() ?: return@mapNotNull null
+        val lastDay = runCatching { LocalDate.parse(end.date) }.getOrNull() ?: return@mapNotNull null
+        val venue = if (periods.size > 1) " (${venueName(start.label)})" else ""
+        CalendarEventDraft(
+            title = "${conference.name} - ${strings.conferencePeriod}$venue",
+            startMillis = minOf(firstDay, lastDay).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+            endMillis = maxOf(firstDay, lastDay).plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+            allDay = true,
+            description = description,
+            url = conference.websiteUrl,
+        )
+    }
+}
+
+private fun venueName(label: String): String {
+    if (label.startsWith("Conference Start (") && label.endsWith(")")) {
+        return label.removeSurrounding("Conference Start (", ")")
+    }
+    for (suffix in listOf(" Main Conference Start", " Conference Start", " Satellite Event Start", " Start")) {
+        if (label.endsWith(suffix)) return label.removeSuffix(suffix)
+    }
+    return label
 }

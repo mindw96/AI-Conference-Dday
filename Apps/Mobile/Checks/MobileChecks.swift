@@ -96,7 +96,8 @@ private enum MobileChecks {
         try checkBothSnapshotsSurviveCatalogFailure()
         try await checkDualSelectionRemindersAreDeduplicated()
         try await checkSnapshotTimePrecision()
-        print("PASS: 20 mobile regression checks")
+        try await checkConferencePeriods()
+        print("PASS: 21 mobile regression checks")
     }
 
     private static func expect(_ value: @autoclosure () -> Bool, _ message: String) throws {
@@ -412,6 +413,40 @@ private enum MobileChecks {
         store.add(UserDeadline(id: "second", name: "Second deadline", label: "Abstract", date: "2030-09-25", time: "18:00", timezone: "Asia/Seoul", createdAt: date("2026-01-02T00:00:00Z")))
     }
 
+    private static func checkConferencePeriods() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let store = try ConferenceStore.load(from: root.appendingPathComponent("../../../data/conferences.json"))
+        try await withModel(center: MockNotificationCenter()) { model, _ in
+            let date = DateFormatter()
+            date.locale = Locale(identifier: "en_US_POSIX")
+            date.dateFormat = "yyyy-MM-dd"
+            // Each interval ends at midnight on the first day outside the conference.
+            let cases: [(String, [(String, String, String)])] = [
+                ("icml-2027", [("", "2027-07-31", "2027-08-07")]),
+                ("mlsys-2027", [("", "2027-06-21", "2027-06-26")]),
+                ("iclr-2026", [("", "2026-04-23", "2026-04-24")]),
+                ("acl-2027", [("", "2027-08-20", "2027-08-23")]),
+                ("ijcai-2027", [("Kyoto", "2027-08-07", "2027-08-14"),
+                                ("Hengqin", "2027-08-15", "2027-08-18")]),
+                ("neurips-2026", [("Sydney", "2026-12-08", "2026-12-11"),
+                                  ("Atlanta", "2026-12-09", "2026-12-12"),
+                                  ("Paris", "2026-12-09", "2026-12-12")])
+            ]
+            for (id, expected) in cases {
+                guard let conference = store.conference(id: id) else { throw CheckFailure(description: "Missing \(id)") }
+                let drafts = model.conferencePeriodCalendarEventDrafts(for: conference)
+                try expect(drafts.count == expected.count, "\(id) must offer one choice per venue")
+                for (draft, (venue, start, end)) in zip(drafts, expected) {
+                    let suffix = venue.isEmpty ? "" : " (\(venue))"
+                    try expect(draft.title == "\(conference.name) - \(model.text.conferencePeriod)\(suffix)",
+                               "\(id) needs the selected venue in its title")
+                    try expect(draft.isAllDay && draft.startDate == date.date(from: start) && draft.endDate == date.date(from: end),
+                               "\(id) must export [\(start), \(end)), got \(draft)")
+                }
+            }
+        }
+    }
+
     private static func checkSnapshotTimePrecision() async throws {
         try await withModel(center: MockNotificationCenter()) { model, defaults in
             let store = UserDeadlineStore(defaults: defaults)
@@ -428,8 +463,8 @@ private enum MobileChecks {
             try expect(snapshots.load()?.sourceDayEnd == nil &&
                        snapshots.loadSecondary()?.sourceDayEnd == date("2030-09-21T00:00:00+09:00"),
                        "Both widget and Watch snapshots must carry the date-only source boundary")
-            let timed = model.selectedSummary.flatMap { model.calendarEventDraft(for: $0) }
-            let untimed = model.secondarySummary.flatMap { model.calendarEventDraft(for: $0) }
+            let timed = model.selectedSummary.flatMap { model.calendarEventDrafts(for: $0).first }
+            let untimed = model.secondarySummary.flatMap { model.calendarEventDrafts(for: $0).first }
             try expect(timed?.isAllDay == false && timed.map { $0.endDate.timeIntervalSince($0.startDate) } == 1800,
                        "An explicit time must remain a timed event")
             let calendar = Calendar(identifier: .gregorian)

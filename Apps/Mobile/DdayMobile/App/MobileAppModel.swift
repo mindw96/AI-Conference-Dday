@@ -384,32 +384,24 @@ final class MobileAppModel: ObservableObject {
         try? calculator.display(for: deadline)
     }
 
-    func calendarEventDraft(for summary: MobileDeadlineSummary) -> MobileCalendarEventDraft? {
+    func calendarEventDrafts(for summary: MobileDeadlineSummary) -> [MobileCalendarEventDraft] {
+        let name: String
         switch summary.source {
         case .conference(let conferenceID, let deadlineID):
             guard let conference = store?.conference(id: conferenceID),
-                  let deadline = conference.deadline(id: deadlineID) else {
-                return nil
-            }
-
+                  let deadline = conference.deadline(id: deadlineID) else { return [] }
             if deadline.type == .conferenceStart || deadline.type == .conferenceEnd {
-                return conferencePeriodCalendarEventDraft(for: conference)
+                return conferencePeriodCalendarEventDrafts(for: conference)
             }
-
-            return deadlineCalendarEventDraft(
-                title: "\(conference.name) - \(summary.deadlineLabel)",
-                summary: summary
-            )
+            name = conference.name
         case .custom(let id):
-            guard userDeadlines.contains(where: { $0.id == id }) else {
-                return nil
-            }
-
-            return deadlineCalendarEventDraft(
-                title: "\(summary.title) - \(summary.deadlineLabel)",
-                summary: summary
-            )
+            guard userDeadlines.contains(where: { $0.id == id }) else { return [] }
+            name = summary.title
         }
+
+        let title = "\(name) - \(summary.deadlineLabel)"
+        guard let draft = deadlineCalendarEventDraft(title: title, summary: summary) else { return [] }
+        return [draft]
     }
 
     func setNotificationsEnabled(_ enabled: Bool) async {
@@ -507,22 +499,20 @@ final class MobileAppModel: ObservableObject {
         )
     }
 
-    private func conferencePeriodCalendarEventDraft(for conference: Conference) -> MobileCalendarEventDraft? {
-        let startDeadline = conference.deadlines.first { $0.type == .conferenceStart }
-        let endDeadline = conference.deadlines.first { $0.type == .conferenceEnd }
-        guard let anchorDeadline = startDeadline ?? endDeadline,
-              let startDate = allDayDate(for: (startDeadline ?? anchorDeadline).date),
-              let endDate = allDayDate(for: (endDeadline ?? anchorDeadline).date) else {
-            return nil
+    func conferencePeriodCalendarEventDrafts(for conference: Conference) -> [MobileCalendarEventDraft] {
+        let starts = conference.deadlines.filter { $0.type == .conferenceStart }
+        let pairs = starts.compactMap { start -> (ConferenceDeadline, ConferenceDeadline)? in
+            guard start.id == "conference-start" || start.id.hasSuffix("-conference-start"),
+                  let end = conference.deadline(id: start.id.dropLast("start".count) + "end"),
+                  end.type == .conferenceEnd else { return nil }
+            return (start, end)
         }
-
-        let calendar = Calendar(identifier: .gregorian)
-        let orderedStart = min(startDate, endDate)
-        let orderedEnd = max(startDate, endDate)
-        guard let exclusiveEnd = calendar.date(byAdding: .day, value: 1, to: orderedEnd) else {
-            return nil
+        guard let anchor = starts.first ?? conference.deadlines.first(where: { $0.type == .conferenceEnd }) else {
+            return []
         }
-
+        let primary = pairs.first { $0.0.id == "conference-start" } ?? pairs.first ?? (anchor, anchor)
+        // Main sessions are a subset of the full period, not another venue.
+        let periods = [primary] + pairs.filter { $0.0.id != primary.0.id && $0.0.id != "main-conference-start" }
         let notes = [
             conference.fullName,
             conference.location,
@@ -531,14 +521,32 @@ final class MobileAppModel: ObservableObject {
         .filter { !$0.isEmpty }
         .joined(separator: "\n")
 
-        return MobileCalendarEventDraft(
-            title: "\(conference.name) - \(text.conferencePeriod)",
-            startDate: orderedStart,
-            endDate: exclusiveEnd,
-            isAllDay: true,
-            notes: notes,
-            url: conference.websiteUrl
-        )
+        return periods.compactMap { start, end in
+            guard let firstDay = allDayDate(for: start.date), let lastDay = allDayDate(for: end.date),
+                  let exclusiveEnd = Calendar.current.dateInterval(of: .day, for: max(firstDay, lastDay))?.end else {
+                return nil
+            }
+            let venue = periods.count > 1 ? " (\(Self.venueName(from: start.label)))" : ""
+            return MobileCalendarEventDraft(
+                title: "\(conference.name) - \(text.conferencePeriod)\(venue)",
+                startDate: min(firstDay, lastDay),
+                endDate: exclusiveEnd,
+                isAllDay: true,
+                notes: notes,
+                url: conference.websiteUrl
+            )
+        }
+    }
+
+    private static func venueName(from label: String) -> String {
+        if label.hasPrefix("Conference Start ("), label.hasSuffix(")") {
+            return String(label.dropFirst("Conference Start (".count).dropLast())
+        }
+        for suffix in [" Main Conference Start", " Conference Start", " Satellite Event Start", " Start"]
+        where label.hasSuffix(suffix) {
+            return String(label.dropLast(suffix.count))
+        }
+        return label
     }
 
     private func allDayDate(for rawDate: String) -> Date? {
