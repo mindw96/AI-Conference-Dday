@@ -51,6 +51,8 @@ final class MobileAppModel: ObservableObject {
     private let settingsStore: SettingsStore
     private let userDeadlineStore: UserDeadlineStore
     private let widgetSnapshotStore: MobileWidgetSnapshotStore
+    private let reloadWidgets: () -> Void
+    private var pendingAppearanceReload: Task<Void, Never>?
     private let notificationScheduler: MobileNotificationScheduler
     private let defaults: UserDefaults
     private var notificationPreferenceRevision = 0
@@ -66,12 +68,14 @@ final class MobileAppModel: ObservableObject {
         userDeadlineStore: UserDeadlineStore = UserDeadlineStore(),
         widgetSnapshotStore: MobileWidgetSnapshotStore = MobileWidgetSnapshotStore(),
         notificationScheduler: MobileNotificationScheduler = MobileNotificationScheduler(),
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        reloadWidgets: @escaping () -> Void = { WidgetCenter.shared.reloadAllTimelines() }
     ) {
         self.loader = loader
         self.settingsStore = settingsStore
         self.userDeadlineStore = userDeadlineStore
         self.widgetSnapshotStore = widgetSnapshotStore
+        self.reloadWidgets = reloadWidgets
         self.notificationScheduler = notificationScheduler
         self.defaults = defaults
         appLanguage = settingsStore.appLanguage
@@ -654,7 +658,22 @@ final class MobileAppModel: ObservableObject {
 
     private func saveWidgetAppearance() {
         widgetSnapshotStore.saveAppearance(widgetAppearance)
-        WidgetCenter.shared.reloadAllTimelines()
+        pendingAppearanceReload?.cancel()
+        pendingAppearanceReload = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            self?.flushWidgetAppearanceReload()
+        }
+    }
+
+    func flushWidgetAppearanceReload() {
+        guard pendingAppearanceReload != nil else { return }
+        reloadWidgetsNow()
+    }
+
+    private func reloadWidgetsNow() {
+        pendingAppearanceReload?.cancel()
+        pendingAppearanceReload = nil
+        reloadWidgets()
     }
 
     static func shouldClearWatchSelection(
@@ -711,9 +730,7 @@ final class MobileAppModel: ObservableObject {
         )
         #endif
 
-        if reload {
-            WidgetCenter.shared.reloadAllTimelines()
-        }
+        if reload { reloadWidgetsNow() }
     }
 
     private func notificationScheduleItems() -> [MobileNotificationScheduleItem] {

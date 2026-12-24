@@ -98,7 +98,8 @@ private enum MobileChecks {
         try await checkDualSelectionRemindersAreDeduplicated()
         try await checkSnapshotTimePrecision()
         try await checkConferencePeriods()
-        print("PASS: 22 mobile regression checks")
+        try await checkWidgetReloads()
+        print("PASS: 23 mobile regression checks")
     }
 
     private static func expect(_ value: @autoclosure () -> Bool, _ message: String) throws {
@@ -243,6 +244,32 @@ private enum MobileChecks {
             defaults: defaults
         )
         try await body(model, defaults)
+    }
+
+    private static func checkWidgetReloads() async throws {
+        let suite = "DdayWidgetReload.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let snapshots = MobileWidgetSnapshotStore(defaults: defaults)
+        var reloads = 0
+        let model = MobileAppModel(
+            settingsStore: SettingsStore(defaults: defaults), userDeadlineStore: UserDeadlineStore(defaults: defaults),
+            widgetSnapshotStore: snapshots, notificationScheduler: MobileNotificationScheduler(center: MockNotificationCenter()),
+            defaults: defaults, reloadWidgets: { reloads += 1 }
+        )
+        model.setWidgetBackground(.navy)
+        try expect(snapshots.loadAppearance().background == .navy && reloads == 0, "Save before requesting a reload")
+        model.setWidgetBackground(.black)
+        model.setWidgetBackground(.white)
+        try expect(snapshots.loadAppearance().background == .white && reloads == 0, "Coalesce rapid changes")
+        try await Task.sleep(for: .milliseconds(700))
+        try expect(reloads == 1, "A burst triggers one reload")
+        model.setWidgetBackground(.navy)
+        model.flushWidgetAppearanceReload()
+        model.flushWidgetAppearanceReload()
+        try expect(reloads == 2, "Background flush is immediate and idempotent")
+        try await Task.sleep(for: .milliseconds(600))
+        try expect(reloads == 2, "Flushed task must not fire twice")
     }
 
     private static func checkDisableDuringAuthorization() async throws {
