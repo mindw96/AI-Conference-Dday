@@ -4,7 +4,7 @@ import Foundation
 struct MobileAppText {
     let language: AppLanguage
 
-    private var korean: Bool {
+    var korean: Bool {
         switch language {
         case .korean:
             return true
@@ -17,11 +17,21 @@ struct MobileAppText {
 
     var homeTab: String { korean ? "홈" : "Home" }
     var conferencesTab: String { korean ? "학회" : "Conferences" }
+    var calendarTab: String { korean ? "달력" : "Calendar" }
+    var conferenceCalendar: String { korean ? "학회 달력" : "Conference Calendar" }
     var customTab: String { korean ? "사용자 D-Day" : "Custom" }
     var settingsTab: String { korean ? "설정" : "Settings" }
 
     var homeTitle: String { "Dday" }
     var mainDeadline: String { korean ? "메인 D-Day" : "Main D-Day" }
+    var secondaryDeadline: String { korean ? "두 번째 D-Day" : "Second D-Day" }
+    var setSecondaryDday: String { korean ? "두 번째 D-Day로 설정" : "Set as second D-Day" }
+    var removeSecondaryDday: String { korean ? "두 번째 D-Day 해제" : "Remove second D-Day" }
+    var secondaryDeadlineHint: String {
+        korean
+            ? "학회 상세에서 두 번째 D-Day를 추가할 수 있습니다."
+            : "Add a second D-Day from a conference's deadline details."
+    }
     var upcoming: String { korean ? "다가오는 일정" : "Upcoming" }
     var noMainDday: String { korean ? "메인 D-Day를 선택해 주세요" : "Choose a main D-Day" }
     var noMainDdayDescription: String {
@@ -92,8 +102,8 @@ struct MobileAppText {
     var enableNotifications: String { korean ? "마감 알림 켜기" : "Enable deadline reminders" }
     var notificationDescription: String {
         korean
-            ? "홈과 위젯에 보이는 메인 D-Day와 사용자 D-Day에 대해 7일 전, 3일 전, 1일 전, 당일 알림을 예약합니다."
-            : "Schedules reminders for the main D-Day shown on Home/widgets and custom D-Days at 7 days, 3 days, 1 day, and deadline day."
+            ? "메인 D-Day, 두 번째 D-Day와 사용자 D-Day에 대해 7일 전, 3일 전, 1일 전, 당일 알림을 예약합니다."
+            : "Schedules reminders for your main D-Day, second D-Day, and custom D-Days at 7 days, 3 days, 1 day, and deadline day."
     }
     var notificationPermissionDenied: String {
         korean

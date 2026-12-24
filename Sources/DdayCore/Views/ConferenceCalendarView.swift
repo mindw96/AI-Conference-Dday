@@ -10,6 +10,12 @@ public struct ConferenceCalendarView: View {
     @Environment(\.calendar) private var systemCalendar
     @Environment(\.timeZone) private var timeZone
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+    @FocusState private var gridFocused: Bool
+    #if os(iOS)
+    @State private var page: Int? = 0
+    #endif
     @AppStorage("calendarConferenceFilter") private var filter: ConferenceCalendarFilter = .all
     @State private var showingFilter = false
     @State private var selected: Date
@@ -70,10 +76,14 @@ public struct ConferenceCalendarView: View {
                 #endif
             }
         }
-        .sheet(isPresented: $showingFilter) {
+        .disabled(showingFilter)
+        .sheet(isPresented: $showingFilter, onDismiss: { gridFocused = true }) {
             ConferenceCalendarFilterSheet(conferences: conferences, korean: korean, filter: $filter)
         }
         .onAppear(perform: rebuildIndex)
+        .onCalendarChange(of: isEnabled) {
+            if isEnabled && !showingFilter { gridFocused = true }
+        }
         .onCalendarChange(of: conferences, perform: rebuildIndex)
         .onCalendarChange(of: timeZone, perform: rebuildIndex)
         .onCalendarChange(of: focusedDate) {
@@ -84,8 +94,7 @@ public struct ConferenceCalendarView: View {
     private func compactCalendar(_ agenda: ConferenceCalendarAgenda) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                monthControls
-                filterButton
+                controls(showHeader: true)
                 monthGrid
                 Divider()
                 agenda
@@ -119,11 +128,25 @@ public struct ConferenceCalendarView: View {
     private func monthScrollView(showHeader: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if showHeader { monthControls }
-                filterButton
+                controls(showHeader: showHeader)
                 monthGrid
             }
             .padding()
+        }
+    }
+
+    @ViewBuilder private func controls(showHeader: Bool) -> some View {
+        // In the wide iPad layout the system toolbar already supplies its own material.
+        let actions = VStack(alignment: .leading, spacing: 12) {
+            if showHeader { monthControls }
+            filterButton
+        }
+        if #available(iOS 26, macOS 26, *) {
+            GlassEffectContainer(spacing: 6) {
+                actions.buttonStyle(.glass)
+            }
+        } else {
+            actions.buttonStyle(.bordered)
         }
     }
 
@@ -132,8 +155,9 @@ public struct ConferenceCalendarView: View {
             showingFilter = true
         } label: {
             Label(filterSummary, systemImage: "line.3.horizontal.decrease.circle")
+                .calendarTouchTarget()
         }
-        .buttonStyle(.bordered)
+        .keyboardShortcut("f", modifiers: .command)
         .accessibilityLabel(korean ? "학회 필터" : "Conference filter")
         .accessibilityValue(filterSummary)
         .accessibilityIdentifier("calendar.filter")
@@ -184,29 +208,136 @@ public struct ConferenceCalendarView: View {
     private var navigationButtons: some View {
         HStack(spacing: 6) {
             monthButton(-1, symbol: "chevron.backward", title: korean ? "이전 달" : "Previous month")
-            Button(korean ? "오늘" : "Today") { selected = .now }
-                .buttonStyle(.bordered)
-                .fixedSize()
+            Button {
+                select(.now)
+            } label: {
+                Text(korean ? "오늘" : "Today").calendarTouchTarget()
+            }
+            .fixedSize()
+            .keyboardShortcut("t", modifiers: .command)
+            .accessibilityIdentifier("calendar.today")
             monthButton(1, symbol: "chevron.forward", title: korean ? "다음 달" : "Next month")
         }
     }
 
     private func monthButton(_ offset: Int, symbol: String, title: String) -> some View {
         Button {
-            guard let start = calendar.dateInterval(of: .month, for: selected)?.start,
-                  let next = calendar.date(byAdding: .month, value: offset, to: start) else { return }
-            selected = next
+            moveMonth(offset)
         } label: {
             Image(systemName: symbol)
-                .frame(width: 42, height: 42)
-                .contentShape(Rectangle())
+                .calendarTouchTarget()
         }
-        .buttonStyle(.plain)
+        .keyboardShortcut(offset < 0 ? .leftArrow : .rightArrow, modifiers: .command)
         .accessibilityLabel(title)
+        .accessibilityIdentifier(offset < 0 ? "calendar.previousMonth" : "calendar.nextMonth")
         .help(title)
     }
 
-    private var monthGrid: some View {
+    private func select(_ date: Date) {
+        selected = date
+        gridFocused = true
+    }
+
+    private func moveMonth(_ offset: Int) {
+        guard let start = calendar.dateInterval(of: .month, for: selected)?.start,
+              let next = calendar.date(byAdding: .month, value: offset, to: start) else { return }
+        select(next)
+    }
+
+    private func moveDay(_ offset: Int) {
+        if let day = calendar.date(byAdding: .day, value: offset, to: selected) {
+            select(day)
+        }
+    }
+
+    @ViewBuilder private var monthGrid: some View {
+        if #available(iOS 17, macOS 14, *) {
+            monthPages
+                .focusable()
+                .focusEffectDisabled()
+                .focused($gridFocused)
+                .onAppear { gridFocused = isEnabled && !showingFilter }
+                .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
+                    guard isEnabled, !showingFilter,
+                          press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]) else { return .ignored }
+                    switch press.key {
+                    case .leftArrow: moveDay(-1)
+                    case .rightArrow: moveDay(1)
+                    case .upArrow: moveDay(-7)
+                    case .downArrow: moveDay(7)
+                    default: return .ignored
+                    }
+                    return .handled
+                }
+        } else {
+            #if os(macOS)
+            monthPages
+                .focusable()
+                .focused($gridFocused)
+                .onAppear { gridFocused = isEnabled && !showingFilter }
+                .onMoveCommand { direction in
+                    guard isEnabled, !showingFilter else { return }
+                    switch direction {
+                    case .left: moveDay(-1)
+                    case .right: moveDay(1)
+                    case .up: moveDay(-7)
+                    case .down: moveDay(7)
+                    @unknown default: break
+                    }
+                }
+            #endif
+        }
+    }
+
+    @ViewBuilder private var monthPages: some View {
+        let start = calendar.dateInterval(of: .month, for: selected)?.start ?? selected
+        #if os(iOS)
+        // Let the two native scroll views resolve horizontal and vertical gestures.
+        let pages = ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(-1...1, id: \.self) { offset in
+                    if let month = calendar.date(byAdding: .month, value: offset, to: start) {
+                        grid(for: month)
+                            .containerRelativeFrame(.horizontal)
+                            .accessibilityHidden(offset != 0)
+                            .id(offset)
+                    }
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollIndicators(.hidden)
+        .scrollTargetBehavior(.paging)
+        .defaultScrollAnchor(.center)
+        .scrollPosition(id: $page, anchor: .center)
+        if #available(iOS 18, *) {
+            pages.onScrollPhaseChange { _, phase in
+                if phase == .idle { finishPaging() }
+            }
+        } else {
+            pages.onChange(of: page) { finishPaging() }
+        }
+        #else
+        grid(for: start)
+            .id(start)
+            .transition(.opacity)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: start)
+        #endif
+    }
+
+    #if os(iOS)
+    private func finishPaging() {
+        guard let offset = page, offset != 0 else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            moveMonth(offset)
+            page = 0
+        }
+    }
+    #endif
+
+    private func grid(for month: Date) -> some View {
         let calendar = self.calendar
         let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 2), count: 7)
         return LazyVGrid(columns: columns, spacing: 3) {
@@ -217,9 +348,10 @@ public struct ConferenceCalendarView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                     .accessibilityLabel(calendar.standaloneWeekdaySymbols[weekday])
             }
-            if let start = calendar.dateInterval(of: .month, for: selected)?.start,
+            if let start = calendar.dateInterval(of: .month, for: month)?.start,
                let days = calendar.range(of: .day, in: .month, for: start) {
                 let padding = (calendar.component(.weekday, from: start) - calendar.firstWeekday + 7) % 7
                 // Keep leading blanks distinct from the positive day numbers in this grid.
@@ -239,8 +371,9 @@ public struct ConferenceCalendarView: View {
         let isSelected = calendar.isDate(date, inSameDayAs: selected)
         let isToday = calendar.isDateInToday(date)
         let countLabel = korean ? "일정 \(events.count)개" : "\(events.count) \(events.count == 1 ? "event" : "events")"
+        let id = calendar.dateComponents([.year, .month, .day], from: date)
         return Button {
-            selected = date
+            select(date)
         } label: {
             VStack(spacing: 2) {
                 Text(verbatim: String(number))
@@ -248,6 +381,7 @@ public struct ConferenceCalendarView: View {
                     .foregroundStyle(isToday ? Color.accentColor : .primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 if let first = events.first {
                     if typeSize.isAccessibilitySize {
                         Circle().fill(Color.accentColor).frame(width: 6, height: 6)
@@ -275,9 +409,11 @@ public struct ConferenceCalendarView: View {
                     RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor)
                 }
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isSelected)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier(String(format: "calendar.day.%04d-%02d-%02d", id.year ?? 0, id.month ?? 0, number))
         .accessibilityLabel(date.formatted(dateStyle.weekday(.wide).month(.wide).day().year()))
         .accessibilityValue([isToday ? (korean ? "오늘" : "Today") : "", countLabel,
                              events.first?.conference.name ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
@@ -286,6 +422,14 @@ public struct ConferenceCalendarView: View {
 }
 
 private extension View {
+    func calendarTouchTarget() -> some View {
+        #if os(iOS)
+        frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        #else
+        self
+        #endif
+    }
+
     @ViewBuilder func onCalendarChange<Value: Equatable>(of value: Value, perform action: @escaping () -> Void) -> some View {
         if #available(iOS 17, macOS 14, *) {
             onChange(of: value) { action() }

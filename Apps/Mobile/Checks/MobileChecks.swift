@@ -86,7 +86,17 @@ private enum MobileChecks {
         try await checkDisableDuringPermissionCheck()
         try await checkDisabledModelClearsPendingReminders()
         try checkCustomDeadlineSurvivesCatalogFailure()
-        print("PASS: 10 mobile regression checks")
+        try await checkWatchSelectionSurvivesCatalogFailure()
+        try await checkWatchClearsWithoutSelection()
+        try await checkWatchClearsDeletedCustomSelection()
+        try checkWatchClearsOnlyAfterConfirmedCatalogRemoval()
+        try await checkLegacyMainSelectionAndSecondaryPersistence()
+        try await checkSecondarySelectionDoesNotReplaceMain()
+        try await checkDualSnapshotsAndIndependentRemoval()
+        try checkBothSnapshotsSurviveCatalogFailure()
+        try await checkDualSelectionRemindersAreDeduplicated()
+        try await checkSnapshotTimePrecision()
+        print("PASS: 20 mobile regression checks")
     }
 
     private static func expect(_ value: @autoclosure () -> Bool, _ message: String) throws {
@@ -282,6 +292,228 @@ private enum MobileChecks {
         try expect(model.errorMessage != nil, "This test executable intentionally has no bundled conference catalog")
         try expect(model.userDeadlines.count == 1 && model.featuredSummary?.title == "Saved deadline", "Catalog failure must not hide saved custom deadlines")
         try expect(widgetStore.load()?.title == "Saved deadline", "Custom widget snapshot must survive catalog failure")
+        try expect(!MobileAppModel.shouldClearWatchSelection(source: model.selectedSource, store: model.store, afterCatalogRefresh: false), "An existing custom selection must not clear the Watch during catalog failure")
+    }
+
+    private static func checkWatchSelectionSurvivesCatalogFailure() async throws {
+        try await withModel(center: MockNotificationCenter()) { model, defaults in
+            let selected = MobileDeadlineSource.conference(conferenceID: "saved-conference", deadlineID: "saved-deadline")
+            model.select(selected)
+            model.load()
+            try expect(model.store == nil && model.errorMessage != nil, "The executable must exercise the unavailable catalog path")
+            try expect(model.selectedSummary == nil && model.selectedSource == selected, "Catalog failure must retain the unresolved selection")
+            try expect(!MobileAppModel.shouldClearWatchSelection(source: model.selectedSource, store: model.store, afterCatalogRefresh: false), "A temporary catalog load failure must preserve the Watch's cached deadline")
+            try expect(defaults.string(forKey: "mobileSelectedConferenceID") == "saved-conference", "Catalog failure must preserve the persisted selection for recovery")
+        }
+    }
+
+    private static func checkWatchClearsWithoutSelection() async throws {
+        try await withModel(center: MockNotificationCenter()) { model, _ in
+            try expect(model.selectedSource == nil && MobileAppModel.shouldClearWatchSelection(source: model.selectedSource, store: model.store, afterCatalogRefresh: false), "No selected deadline must explicitly clear any old Watch state")
+        }
+    }
+
+    private static func checkWatchClearsDeletedCustomSelection() async throws {
+        try await withModel(center: MockNotificationCenter()) { model, defaults in
+            model.addCustomDeadline(name: "Saved custom", label: "Paper", date: date("2030-09-20T18:00:00+09:00"), timezone: .local)
+            guard let selected = model.selectedSource else {
+                throw CheckFailure(description: "Adding a custom deadline must select it")
+            }
+            try expect(model.selectedSummary != nil && !MobileAppModel.shouldClearWatchSelection(source: model.selectedSource, store: model.store, afterCatalogRefresh: false), "A selected custom deadline must remain visible on Watch")
+            model.removeCustomDeadline(source: selected)
+            try expect(model.userDeadlines.isEmpty && model.selectedSource == nil, "Deleting the selected custom deadline must remove its selection")
+            try expect(MobileAppModel.shouldClearWatchSelection(source: model.selectedSource, store: model.store, afterCatalogRefresh: false), "Deleting the selected custom deadline must clear Watch state")
+            try expect(defaults.string(forKey: "mobileSelectedCustomDeadlineID") == nil, "A deleted selection must not return after restart")
+            model.select(selected)
+            try expect(model.selectedSummary == nil && !MobileAppModel.shouldClearWatchSelection(source: model.selectedSource, store: model.store, afterCatalogRefresh: false), "A temporarily unreadable custom selection must preserve Watch state until explicitly deleted")
+        }
+    }
+
+    private static func checkWatchClearsOnlyAfterConfirmedCatalogRemoval() throws {
+        let deadline = ConferenceDeadline(
+            id: "paper", label: "Paper", date: "2030-09-20", time: "18:00",
+            timezone: "Asia/Seoul", type: .submission, isPrimary: true
+        )
+        let conference = Conference(
+            id: "naacl", name: "NAACL", fullName: "NAACL", year: 2030,
+            field: ["NLP"], subcategory: .nlp, location: "Online",
+            websiteUrl: URL(string: "https://example.invalid")!,
+            sourceUrl: URL(string: "https://example.invalid/dates")!,
+            sourceCheckedAt: "2030-09-01", timezone: "Asia/Seoul", deadlines: [deadline]
+        )
+        let store = ConferenceStore(conferences: [conference])
+        let selected = MobileDeadlineSource.conference(conferenceID: "naacl", deadlineID: "paper")
+        try expect(!MobileAppModel.shouldClearWatchSelection(source: selected, store: store, afterCatalogRefresh: true), "A successful refresh must retain a selection still present in the catalog")
+        for missing in [
+            MobileDeadlineSource.conference(conferenceID: "removed-conference", deadlineID: "paper"),
+            MobileDeadlineSource.conference(conferenceID: "naacl", deadlineID: "removed-deadline")
+        ] {
+            try expect(!MobileAppModel.shouldClearWatchSelection(source: missing, store: nil, afterCatalogRefresh: true), "An unavailable catalog must never confirm a selected deadline's removal")
+            try expect(!MobileAppModel.shouldClearWatchSelection(source: missing, store: store, afterCatalogRefresh: false), "An older bundled catalog must not erase a selection downloaded later")
+            try expect(MobileAppModel.shouldClearWatchSelection(source: missing, store: store, afterCatalogRefresh: true), "A successful catalog refresh must clear a confirmed missing conference or deadline")
+        }
+    }
+
+    private static func restoredModel(
+        defaults: UserDefaults, center: MockNotificationCenter = MockNotificationCenter()
+    ) -> MobileAppModel {
+        MobileAppModel(
+            settingsStore: SettingsStore(defaults: defaults),
+            userDeadlineStore: UserDeadlineStore(defaults: defaults),
+            widgetSnapshotStore: MobileWidgetSnapshotStore(defaults: defaults),
+            notificationScheduler: MobileNotificationScheduler(center: center, calendar: calendar),
+            defaults: defaults
+        )
+    }
+
+    private static func checkLegacyMainSelectionAndSecondaryPersistence() async throws {
+        try await withModel(center: MockNotificationCenter()) { _, defaults in
+            let main = MobileDeadlineSource.conference(conferenceID: "acl", deadlineID: "paper")
+            let secondary = MobileDeadlineSource.conference(conferenceID: "icml", deadlineID: "abstract")
+            defaults.set("conference", forKey: "mobileSelectedSourceKind")
+            defaults.set("acl", forKey: "mobileSelectedConferenceID")
+            defaults.set("paper", forKey: "mobileSelectedDeadlineID")
+            let legacy = restoredModel(defaults: defaults)
+            try expect(legacy.selectedSource == main && legacy.secondarySource == nil, "Upgrading old single-selection preferences must keep the exact main deadline and leave secondary empty")
+
+            legacy.selectSecondary(secondary)
+            let restored = restoredModel(defaults: defaults)
+            try expect(restored.selectedSource == main && restored.secondarySource == secondary, "Restart must restore both exact conference and deadline IDs without promoting the secondary")
+            try expect(defaults.string(forKey: "mobileSelectedConferenceID") == "acl" && defaults.string(forKey: "mobileSelectedDeadlineID") == "paper", "Saving the secondary must not modify the legacy main keys")
+
+            restored.clearSecondarySelection()
+            let cleared = restoredModel(defaults: defaults)
+            try expect(cleared.selectedSource == main && cleared.secondarySource == nil, "A removed secondary must remain removed after restart while the main persists")
+            defaults.set(Data("invalid".utf8), forKey: "mobileSecondarySource")
+            let malformed = restoredModel(defaults: defaults)
+            try expect(malformed.selectedSource == main && malformed.secondarySource == nil, "Malformed secondary preferences must not damage the main selection")
+        }
+    }
+
+    private static func checkSecondarySelectionDoesNotReplaceMain() async throws {
+        try await withModel(center: MockNotificationCenter()) { model, _ in
+            let main = MobileDeadlineSource.conference(conferenceID: "acl", deadlineID: "paper")
+            let secondary = MobileDeadlineSource.conference(conferenceID: "icml", deadlineID: "abstract")
+            let replacement = MobileDeadlineSource.conference(conferenceID: "icml", deadlineID: "paper")
+            model.select(main)
+            model.selectSecondary(secondary)
+            model.selectSecondary(replacement)
+            try expect(model.selectedSource == main && model.isSecondarySelected(replacement), "Replacing only the second deadline must leave the main selection untouched")
+            model.selectSecondary(main)
+            try expect(model.selectedSource == main && model.secondarySource == replacement, "Choosing the main deadline as secondary must not create a duplicate or erase the existing secondary")
+            model.select(replacement)
+            try expect(model.selectedSource == replacement && model.secondarySource == nil, "Explicitly making the secondary the main must remove the duplicate secondary without swapping slots")
+        }
+    }
+
+    private static func seedCustomPair(defaults: UserDefaults) {
+        let store = UserDeadlineStore(defaults: defaults)
+        store.add(UserDeadline(id: "first", name: "First deadline", label: "Paper", date: "2030-09-20", time: "18:00", timezone: "Asia/Seoul", createdAt: date("2026-01-01T00:00:00Z")))
+        store.add(UserDeadline(id: "second", name: "Second deadline", label: "Abstract", date: "2030-09-25", time: "18:00", timezone: "Asia/Seoul", createdAt: date("2026-01-02T00:00:00Z")))
+    }
+
+    private static func checkSnapshotTimePrecision() async throws {
+        try await withModel(center: MockNotificationCenter()) { model, defaults in
+            let store = UserDeadlineStore(defaults: defaults)
+            for (id, time) in [("exact", "23:59"), ("date-only", nil)] {
+                store.add(UserDeadline(id: id, name: id, label: "Paper", date: "2030-09-20",
+                                       time: time, timezone: "Asia/Seoul", createdAt: Date()))
+            }
+            model.load()
+            model.select(.custom(id: "exact"))
+            model.selectSecondary(.custom(id: "date-only"))
+            let snapshots = MobileWidgetSnapshotStore(defaults: defaults)
+            try expect(snapshots.load()?.hasExactTime == true && snapshots.loadSecondary()?.hasExactTime == false,
+                       "A date-only deadline must stay distinct from an explicit 23:59 time")
+            let timed = model.selectedSummary.flatMap { model.calendarEventDraft(for: $0) }
+            let untimed = model.secondarySummary.flatMap { model.calendarEventDraft(for: $0) }
+            try expect(timed?.isAllDay == false && timed.map { $0.endDate.timeIntervalSince($0.startDate) } == 1800,
+                       "An explicit time must remain a timed event")
+            let calendar = Calendar(identifier: .gregorian)
+            let day = calendar.date(from: DateComponents(year: 2030, month: 9, day: 20))!
+            try expect(untimed?.isAllDay == true && untimed?.startDate == day &&
+                       untimed?.endDate == calendar.date(byAdding: .day, value: 1, to: day) &&
+                       untimed?.notes?.contains("23:59") == false,
+                       "Date-only exports must span one local calendar day without a fabricated time")
+        }
+    }
+
+    private static func checkDualSnapshotsAndIndependentRemoval() async throws {
+        try await withModel(center: MockNotificationCenter()) { model, defaults in
+            seedCustomPair(defaults: defaults)
+            model.load()
+            let first = MobileDeadlineSource.custom(id: "first")
+            let second = MobileDeadlineSource.custom(id: "second")
+            let snapshots = MobileWidgetSnapshotStore(defaults: defaults)
+            model.select(first)
+            model.selectSecondary(second)
+            try expect(model.featuredSummary?.title == "First deadline" && model.secondarySummary?.title == "Second deadline", "Both selected deadline cards must resolve separately")
+            try expect(snapshots.load()?.title == "First deadline" && snapshots.loadSecondary()?.title == "Second deadline", "Widget snapshots must contain both selections")
+
+            model.clearSecondarySelection()
+            try expect(model.selectedSource == first && snapshots.load()?.title == "First deadline" && snapshots.loadSecondary() == nil, "Clearing the secondary must clear only its widget snapshot")
+            model.selectSecondary(second)
+            model.removeCustomDeadline(source: first)
+            try expect(model.selectedSource == nil && model.secondarySource == second, "Deleting the main must not promote or erase the secondary")
+            model.undoLastChange()
+            try expect(model.selectedSource == first && model.secondarySource == second &&
+                       snapshots.load()?.title == "First deadline" && model.userDeadlines.count == 2,
+                       "Undo deletion must restore data, both selections and widgets")
+            model.select(second)
+            model.undoLastChange()
+            let reloaded = restoredModel(defaults: defaults)
+            try expect(reloaded.selectedSource == first && reloaded.secondarySource == second &&
+                       snapshots.loadSecondary()?.title == "Second deadline", "Undo promotion must persist both original roles")
+            model.removeCustomDeadline(source: first)
+            try expect(snapshots.load() == nil && snapshots.loadSecondary()?.title == "Second deadline", "A remaining secondary must retain its widget snapshot when the main is deleted")
+            model.removeCustomDeadline(source: second)
+            try expect(model.secondarySource == nil && snapshots.loadSecondary() == nil, "Deleting the selected secondary must remove its selection and snapshot")
+            let restored = restoredModel(defaults: defaults)
+            try expect(restored.selectedSource == nil && restored.secondarySource == nil, "Deleted custom selections must not return after restart")
+        }
+    }
+
+    private static func checkBothSnapshotsSurviveCatalogFailure() throws {
+        let suite = "DdayMobileChecks.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("conference", forKey: "mobileSelectedSourceKind")
+        defaults.set("acl", forKey: "mobileSelectedConferenceID")
+        defaults.set("paper", forKey: "mobileSelectedDeadlineID")
+        let secondary = MobileDeadlineSource.conference(conferenceID: "icml", deadlineID: "paper")
+        defaults.set(try JSONEncoder().encode(secondary), forKey: "mobileSecondarySource")
+        let snapshots = MobileWidgetSnapshotStore(defaults: defaults)
+        func snapshot(_ title: String) -> MobileWidgetDeadlineSnapshot {
+            MobileWidgetDeadlineSnapshot(title: title, deadlineText: "D-1", deadlineLabel: "Paper", localDateText: "Sep 20", sourceDateText: "2030-09-20 18:00 Asia/Seoul", deadlineDate: date("2030-09-20T18:00:00+09:00"), updatedAt: date("2026-01-01T00:00:00Z"))
+        }
+        snapshots.save(snapshot("ACL"))
+        snapshots.saveSecondary(snapshot("ICML"))
+        let model = restoredModel(defaults: defaults)
+        try expect(model.store == nil && model.errorMessage != nil, "The test must exercise a temporary unavailable catalog")
+        try expect(snapshots.load()?.title == "ACL" && snapshots.loadSecondary()?.title == "ICML", "A catalog load failure must retain both last-good snapshots")
+        model.selectSecondary(.conference(conferenceID: "neurips", deadlineID: "paper"))
+        try expect(snapshots.load()?.title == "ACL" && snapshots.loadSecondary() == nil, "An unresolved new secondary must clear the old secondary display while preserving the main")
+        model.clearSecondarySelection()
+        try expect(snapshots.load()?.title == "ACL" && snapshots.loadSecondary() == nil, "Explicitly clearing secondary during a catalog failure must preserve the main cache")
+        model.select(.conference(conferenceID: "iclr", deadlineID: "paper"))
+        try expect(snapshots.load() == nil, "An unresolved new main selection must not keep displaying the previous conference")
+    }
+
+    private static func checkDualSelectionRemindersAreDeduplicated() async throws {
+        let center = MockNotificationCenter()
+        try await withModel(center: center) { model, defaults in
+            seedCustomPair(defaults: defaults)
+            model.load()
+            model.select(.custom(id: "first"))
+            model.selectSecondary(.custom(id: "second"))
+            await model.setNotificationsEnabled(true)
+            await model.refreshNotificationsIfNeeded()
+            try expect(center.requests.count == 8 && model.notificationMessage == model.text.notificationsScheduled(8), "Two selected custom deadlines must each have four reminders, without duplicating their existing custom reminders")
+            try expect(center.requests["dday-reminder-custom-first-7d"] != nil && center.requests["dday-reminder-custom-second-7d"] != nil, "Both selected deadlines must retain reminder windows")
+            model.removeCustomDeadline(source: .custom(id: "second"))
+            await model.refreshNotificationsIfNeeded()
+            try expect(center.requests.count == 4 && center.requests.keys.allSatisfy { $0.hasPrefix("dday-reminder-custom-first-") }, "Deleting the secondary custom deadline must remove its reminders without removing the main reminders")
+        }
     }
 
     private static func checkDisabledModelClearsPendingReminders() async throws {

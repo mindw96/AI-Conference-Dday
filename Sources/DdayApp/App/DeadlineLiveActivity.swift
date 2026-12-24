@@ -34,6 +34,9 @@ final class DeadlineActivityManager: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var enabled = false
     @Published var failure: String?
+    #if os(iOS)
+    @Published private(set) var lastStart: UUID?
+    #endif
     private var catalog: ConferenceStore?
     private var korean = false
     private var needsRefresh = false
@@ -108,6 +111,9 @@ final class DeadlineActivityManager: ObservableObject {
             do {
                 // A failed replacement must not discard the user's other conference.
                 try request(conference, deadline, plan)
+                #if os(iOS)
+                lastStart = UUID()
+                #endif
                 for old in previous { await Self.endActivity(id: old.id) }
             } catch { report(error) }
         }
@@ -219,6 +225,7 @@ struct DeadlineCalendarScreen: View {
             ConferenceCalendarView(conferences: store.conferences, korean: korean, focusedDate: focusedDate) { conference, deadline in
                 presented = LiveDeadlineKey(conference.id, deadline.id)
             }
+            .disabled(presented != nil)
         }
         .task(id: presented) { focus(presented) }
         .sheet(item: $presented) { key in
@@ -227,8 +234,9 @@ struct DeadlineCalendarScreen: View {
     }
 
     private func focus(_ key: LiveDeadlineKey?) {
-        if let (_, deadline) = key?.resolve(in: store), deadline.time != nil {
-            if let date = try? DeadlineCalculator().date(for: deadline), focusedDate != date { focusedDate = date }
+        if let (_, deadline) = key?.resolve(in: store),
+           let date = try? DeadlineCalculator().calendarDate(for: deadline), focusedDate != date {
+            focusedDate = date
         }
     }
 }
@@ -266,9 +274,7 @@ struct DeadlineDetailSheet: View {
                                 Text("\(deadline.date) \(time) \(deadline.timezone)")
                                     .font(.subheadline).foregroundStyle(.secondary)
                             }
-                        } else {
-                            let allDay = deadline.type == .conferenceStart || deadline.type == .conferenceEnd
-                            let label = allDay ? (korean ? "종일" : "All day") : (korean ? "시각 미공개" : "Time not announced")
+                        } else if let label = deadline.timeStatus(korean: korean) {
                             Text("\(deadline.date) · \(deadline.timezone) · \(label)")
                         }
                         if let plan = LiveDeadlinePlan(deadline) {
@@ -308,6 +314,8 @@ struct DeadlineDetailSheet: View {
         .frame(width: 460, height: 480)
         #else
         .presentationDetents([.medium, .large])
+        .sensoryFeedback(.success, trigger: manager.lastStart)
+        .sensoryFeedback(.error, trigger: manager.failure) { _, failure in failure != nil }
         #endif
         .onAppear { manager.refresh(store, korean: korean) }
         .confirmationDialog(korean ? "기존 실시간 현황을 교체할까요?" : "Replace Live Activity?",
@@ -357,7 +365,7 @@ struct DeadlineDetailSheet: View {
                 Text(korean ? "iPhone에서 시작한 현황이 Mac에도 보일 수 있습니다." : "An activity started on iPhone may also appear on this Mac.")
                     .font(.caption).foregroundStyle(.secondary)
                 #endif
-                Button {
+                let action = Button {
                     if !selected, let previous = manager.current {
                         confirmation = previous
                     } else {
@@ -372,9 +380,14 @@ struct DeadlineDetailSheet: View {
                         Text(korean ? "지금 시작" : "Start now")
                     }
                 }
-                .buttonStyle(.borderedProminent)
                 .disabled(manager.busy)
                 .accessibilityIdentifier(selected ? "deadline.cancel" : "deadline.start")
+                if #available(iOS 26, macOS 26, *) {
+                    if selected { action.buttonStyle(.glass) }
+                    else { action.buttonStyle(.glassProminent) }
+                } else {
+                    action.buttonStyle(.borderedProminent)
+                }
             }
             if let failure = manager.failure {
                 Text(failure).foregroundStyle(.red).font(.callout)

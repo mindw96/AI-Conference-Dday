@@ -10,16 +10,27 @@ final class MobileAppModel: ObservableObject {
         static let selectedConferenceID = "mobileSelectedConferenceID"
         static let selectedDeadlineID = "mobileSelectedDeadlineID"
         static let selectedCustomDeadlineID = "mobileSelectedCustomDeadlineID"
+        static let secondarySource = "mobileSecondarySource"
         static let selectedSubcategory = "mobileSelectedSubcategory"
         static let selectedSubcategories = "mobileSelectedSubcategories"
         static let notificationsEnabled = "mobileNotificationsEnabled"
     }
 
+    struct Change: Identifiable {
+        let id = UUID()
+        let message: String
+        let main: MobileDeadlineSource?
+        let secondary: MobileDeadlineSource?
+        let removed: UserDeadline?
+    }
+
+    @Published private(set) var lastChange: Change?
     @Published private(set) var store: ConferenceStore?
     @Published private(set) var errorMessage: String?
     @Published private(set) var selectedSubcategories: [ConferenceSubcategory]
     @Published private(set) var userDeadlines: [UserDeadline] = []
     @Published private(set) var selectedSource: MobileDeadlineSource?
+    @Published private(set) var secondarySource: MobileDeadlineSource?
     @Published private(set) var isUpdatingData = false
     @Published private(set) var updateMessage: String?
     @Published private(set) var notificationsEnabled = false
@@ -28,6 +39,7 @@ final class MobileAppModel: ObservableObject {
     @Published var appLanguage: AppLanguage {
         didSet {
             settingsStore.appLanguage = appLanguage
+            syncWidgetSnapshot(reload: true)
             Task {
                 await refreshNotificationsIfNeeded()
             }
@@ -65,6 +77,13 @@ final class MobileAppModel: ObservableObject {
         appLanguage = settingsStore.appLanguage
         selectedSubcategories = Self.loadSelectedSubcategories(defaults: defaults)
         selectedSource = Self.loadSelectedSource(defaults: defaults)
+        if let data = defaults.data(forKey: Key.secondarySource) {
+            secondarySource = try? JSONDecoder().decode(MobileDeadlineSource.self, from: data)
+        }
+        if secondarySource == selectedSource {
+            secondarySource = nil
+            defaults.removeObject(forKey: Key.secondarySource)
+        }
         widgetAppearance = widgetSnapshotStore.loadAppearance()
         notificationsEnabled = defaults.bool(forKey: Key.notificationsEnabled)
         load()
@@ -106,6 +125,10 @@ final class MobileAppModel: ObservableObject {
         }
 
         return summary(for: selectedSource)
+    }
+
+    var secondarySummary: MobileDeadlineSummary? {
+        secondarySource.flatMap { summary(for: $0) }
     }
 
     func conferences(in subcategory: ConferenceSubcategory) -> [Conference] {
@@ -222,10 +245,41 @@ final class MobileAppModel: ObservableObject {
         saveWidgetAppearance()
     }
 
+    private func remember(_ message: String, removed: UserDeadline? = nil) {
+        lastChange = Change(message: message, main: selectedSource, secondary: secondarySource, removed: removed)
+    }
+
+    func undoLastChange() {
+        guard let change = lastChange else { return }
+        lastChange = nil
+        if let removed = change.removed, userDeadlineStore.deadline(id: removed.id) == nil {
+            userDeadlineStore.add(removed)
+            userDeadlines = userDeadlineStore.deadlines
+        }
+        selectedSource = change.main
+        if let main = change.main { saveSelectedSource(main) } else { clearSelectedSource() }
+        secondarySource = change.secondary
+        defaults.set(change.secondary.flatMap { try? JSONEncoder().encode($0) }, forKey: Key.secondarySource)
+        syncWidgetSnapshot(reload: true)
+        Task { await refreshNotificationsIfNeeded() }
+    }
+
+    func dismissChange(_ id: UUID) {
+        if lastChange?.id == id { lastChange = nil }
+    }
+
     func select(_ source: MobileDeadlineSource) {
+        let changed = selectedSource != source
+        if changed, let item = summary(for: source) {
+            remember("\(text.mainDeadline) · \(item.title) · \(item.deadlineLabel)")
+        }
         selectedSource = source
         saveSelectedSource(source)
-        syncWidgetSnapshot(reload: true)
+        if secondarySource == source {
+            secondarySource = nil
+            defaults.removeObject(forKey: Key.secondarySource)
+        }
+        syncWidgetSnapshot(reload: true, newSelection: changed ? source : nil)
         Task {
             await refreshNotificationsIfNeeded()
         }
@@ -233,6 +287,31 @@ final class MobileAppModel: ObservableObject {
 
     func isSelected(_ source: MobileDeadlineSource) -> Bool {
         selectedSource == source
+    }
+
+    func selectSecondary(_ source: MobileDeadlineSource) {
+        guard source != selectedSource,
+              let data = try? JSONEncoder().encode(source) else { return }
+        let changed = secondarySource != source
+        if changed, let item = summary(for: source) {
+            remember("\(text.secondaryDeadline) · \(item.title) · \(item.deadlineLabel)")
+        }
+        secondarySource = source
+        defaults.set(data, forKey: Key.secondarySource)
+        syncWidgetSnapshot(reload: true, newSelection: changed ? source : nil)
+        Task { await refreshNotificationsIfNeeded() }
+    }
+
+    func clearSecondarySelection() {
+        if secondarySource != nil { remember(text.removeSecondaryDday) }
+        secondarySource = nil
+        defaults.removeObject(forKey: Key.secondarySource)
+        syncWidgetSnapshot(reload: true)
+        Task { await refreshNotificationsIfNeeded() }
+    }
+
+    func isSecondarySelected(_ source: MobileDeadlineSource) -> Bool {
+        secondarySource == source
     }
 
     func addCustomDeadline(
@@ -263,11 +342,17 @@ final class MobileAppModel: ObservableObject {
             return
         }
 
+        guard let removed = userDeadlineStore.deadline(id: id) else { return }
+        remember(text.korean ? "\(removed.name) 삭제됨" : "Deleted \(removed.name)", removed: removed)
         userDeadlineStore.remove(id: id)
         userDeadlines = userDeadlineStore.deadlines
         if selectedSource == source {
             selectedSource = nil
             clearSelectedSource()
+        }
+        if secondarySource == source {
+            secondarySource = nil
+            defaults.removeObject(forKey: Key.secondarySource)
         }
         syncWidgetSnapshot(reload: true)
         Task {
@@ -286,7 +371,7 @@ final class MobileAppModel: ObservableObject {
             store = try await loader.fetchLatestStore()
             errorMessage = nil
             updateMessage = text.updateSucceeded
-            syncWidgetSnapshot(reload: true)
+            syncWidgetSnapshot(reload: true, afterCatalogRefresh: true)
             await refreshNotificationsIfNeeded()
         } catch {
             updateMessage = text.updateFailed(error.localizedDescription)
@@ -312,7 +397,7 @@ final class MobileAppModel: ObservableObject {
             }
 
             return deadlineCalendarEventDraft(
-                title: "\(conference.name) - \(deadline.label)",
+                title: "\(conference.name) - \(summary.deadlineLabel)",
                 summary: summary
             )
         case .custom(let id):
@@ -405,15 +490,18 @@ final class MobileAppModel: ObservableObject {
     private func deadlineCalendarEventDraft(
         title: String,
         summary: MobileDeadlineSummary
-    ) -> MobileCalendarEventDraft {
-        let startDate = summary.display.deadlineDate
-        let endDate = startDate.addingTimeInterval(30 * 60)
+    ) -> MobileCalendarEventDraft? {
+        let date = summary.display.deadlineDate
+        let interval = summary.hasExactTime
+            ? DateInterval(start: date, duration: 30 * 60)
+            : Calendar.current.dateInterval(of: .day, for: date)
+        guard let interval else { return nil }
 
         return MobileCalendarEventDraft(
             title: title,
-            startDate: startDate,
-            endDate: endDate,
-            isAllDay: false,
+            startDate: interval.start,
+            endDate: interval.end,
+            isAllDay: !summary.hasExactTime,
             notes: calendarNotes(for: summary),
             url: summary.websiteURL
         )
@@ -477,10 +565,10 @@ final class MobileAppModel: ObservableObject {
     }
 
     private func calendarNotes(for summary: MobileDeadlineSummary) -> String {
-        var lines = [
+        var lines = summary.hasExactTime ? [
             "\(text.localTime): \(summary.localDateText)",
             "\(text.sourceTime): \(summary.sourceDateText)"
-        ]
+        ] : [summary.localDateText]
 
         if let websiteURL = summary.websiteURL {
             lines.append("\(text.conferenceWebsite): \(websiteURL.absoluteString)")
@@ -517,7 +605,8 @@ final class MobileAppModel: ObservableObject {
         return MobileDeadlineSummary(
             conference: conference,
             deadline: deadline,
-            display: display
+            display: display,
+            korean: text.korean
         )
     }
 
@@ -528,7 +617,8 @@ final class MobileAppModel: ObservableObject {
 
         return MobileDeadlineSummary(
             userDeadline: userDeadline,
-            display: display
+            display: display,
+            korean: text.korean
         )
     }
 
@@ -555,26 +645,59 @@ final class MobileAppModel: ObservableObject {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    private func syncWidgetSnapshot(reload: Bool = false) {
-        guard let summary = selectedSummary else {
-            widgetSnapshotStore.clear()
-            if reload {
-                WidgetCenter.shared.reloadAllTimelines()
-            }
-            return
+    static func shouldClearWatchSelection(
+        source: MobileDeadlineSource?, store: ConferenceStore?, afterCatalogRefresh: Bool
+    ) -> Bool {
+        switch source {
+        case nil:
+            return true
+        case .conference(let conferenceID, let deadlineID):
+            guard afterCatalogRefresh, let store else { return false }
+            return store.conference(id: conferenceID)?.deadline(id: deadlineID) == nil
+        case .custom:
+            return false
+        }
+    }
+
+    private func syncWidgetSnapshot(
+        reload: Bool = false,
+        afterCatalogRefresh: Bool = false,
+        newSelection: MobileDeadlineSource? = nil
+    ) {
+        var previousMain = widgetSnapshotStore.load()
+        var previousSecondary = widgetSnapshotStore.loadSecondary()
+        #if os(iOS)
+        let previousWatch = WatchDeadlineStore().load()
+        previousMain = previousMain ?? previousWatch?.snapshot
+        previousSecondary = previousSecondary ?? previousWatch?.secondarySnapshot
+        #endif
+
+        func snapshot(
+            source: MobileDeadlineSource?, summary: MobileDeadlineSummary?,
+            previous: MobileWidgetDeadlineSnapshot?
+        ) -> MobileWidgetDeadlineSnapshot? {
+            if let summary { return summary.widgetSnapshot }
+            // Preserve an unavailable selection, but never reuse another selection's cached display.
+            guard source != newSelection,
+                  !Self.shouldClearWatchSelection(
+                    source: source, store: store, afterCatalogRefresh: afterCatalogRefresh
+                  ) else { return nil }
+            return previous
         }
 
-        widgetSnapshotStore.save(
-            MobileWidgetDeadlineSnapshot(
-                title: summary.title,
-                deadlineText: summary.display.text,
-                deadlineLabel: summary.deadlineLabel,
-                localDateText: summary.localDateText,
-                sourceDateText: summary.sourceDateText,
-                deadlineDate: summary.display.deadlineDate,
-                updatedAt: Date()
-            )
+        let main = snapshot(source: selectedSource, summary: selectedSummary, previous: previousMain)
+        let secondary = snapshot(
+            source: secondarySource, summary: secondarySummary, previous: previousSecondary
         )
+        if let main { widgetSnapshotStore.save(main) }
+        else { widgetSnapshotStore.clear() }
+        if let secondary { widgetSnapshotStore.saveSecondary(secondary) }
+        else { widgetSnapshotStore.clearSecondary() }
+        #if os(iOS)
+        WatchDeadlineConnectivity.shared.publish(
+            snapshot: main, secondarySnapshot: secondary, usesKorean: text.korean
+        )
+        #endif
 
         if reload {
             WidgetCenter.shared.reloadAllTimelines()
@@ -583,7 +706,7 @@ final class MobileAppModel: ObservableObject {
 
     private func notificationScheduleItems() -> [MobileNotificationScheduleItem] {
         var seenIDs = Set<String>()
-        let summaries = ([selectedSummary].compactMap { $0 } + customDeadlineSummaries)
+        let summaries = ([selectedSummary, secondarySummary].compactMap { $0 } + customDeadlineSummaries)
             .filter { $0.display.remainingSeconds > 0 }
 
         return summaries.compactMap { summary in

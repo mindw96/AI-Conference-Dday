@@ -26,20 +26,13 @@ public struct ConferenceCalendarIndex: Sendable {
         for conference in conferences {
             var boundaries: [String: ConferenceCalendarEvent] = [:]
             for deadline in conference.deadlines {
-                guard var date = try? calculator.date(for: deadline) else { continue }
-                let allDay = deadline.time == nil && (deadline.type == .conferenceStart || deadline.type == .conferenceEnd)
-                if allDay {
-                    // Venue dates are civil days, even when the user's timezone is across the date line.
-                    var venue = Calendar(identifier: .gregorian)
-                    guard let zone = try? calculator.resolvedTimeZone(deadline.timezone) else { continue }
-                    venue.timeZone = zone
-                    guard let local = calendar.date(from: venue.dateComponents([.year, .month, .day], from: date)) else { continue }
-                    date = calendar.startOfDay(for: local)
-                }
-                let event = ConferenceCalendarEvent(conference: conference, deadline: deadline, date: date,
-                                                    isAllDay: allDay, isOngoing: false)
-                byDay[calendar.startOfDay(for: date), default: []].append(event)
-                if allDay { boundaries[deadline.id] = event }
+                guard let date = try? calculator.calendarDate(for: deadline, timeZone: calendar.timeZone) else { continue }
+                let day = calendar.startOfDay(for: date)
+                let event = ConferenceCalendarEvent(conference: conference, deadline: deadline,
+                                                    date: deadline.isAllDay ? day : date,
+                                                    isAllDay: deadline.isAllDay, isOngoing: false)
+                byDay[day, default: []].append(event)
+                if deadline.isAllDay { boundaries[deadline.id] = event }
             }
             for start in boundaries.values where start.deadline.type == .conferenceStart && start.deadline.id.hasSuffix("-start") {
                 let endID = String(start.deadline.id.dropLast("start".count)) + "end"

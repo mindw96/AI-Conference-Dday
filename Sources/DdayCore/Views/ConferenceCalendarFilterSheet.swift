@@ -1,5 +1,8 @@
 #if os(iOS) || os(macOS)
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 struct ConferenceCalendarFilterSheet: View {
     let conferences: [Conference]
@@ -8,6 +11,7 @@ struct ConferenceCalendarFilterSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
+    @FocusState private var searchFocused: Bool
 
     private var results: [String] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -31,6 +35,14 @@ struct ConferenceCalendarFilterSheet: View {
             .padding([.horizontal, .top])
             TextField(korean ? "학회 검색" : "Search conferences", text: $query)
                 .textFieldStyle(.roundedBorder)
+                .focused($searchFocused)
+                .onAppear {
+                    #if os(iOS)
+                    searchFocused = UIDevice.current.userInterfaceIdiom == .pad
+                    #else
+                    searchFocused = true
+                    #endif
+                }
                 .padding(.horizontal)
                 .accessibilityIdentifier("calendar.filter.search")
             List {

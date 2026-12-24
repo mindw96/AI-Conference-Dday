@@ -2,6 +2,8 @@
 import SwiftUI
 
 struct ConferenceCalendarAgenda: View {
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let selected: Date
     let events: [ConferenceCalendarEvent]
     let noSeries: Bool
@@ -67,7 +69,16 @@ struct ConferenceCalendarAgenda: View {
         }
     }
 
-    @ViewBuilder private var entries: some View {
+    private var entries: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            agendaContents
+        }
+        .id(selected)
+        .transition(.opacity)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selected)
+    }
+
+    @ViewBuilder private var agendaContents: some View {
         if noSeries {
             Text(korean ? "표시할 학회를 선택해 주세요." : "Select conferences to show on the calendar.")
                 .foregroundStyle(.secondary)
@@ -108,12 +119,33 @@ struct ConferenceCalendarAgenda: View {
             .contentShape(Rectangle())
             .accessibilityElement(children: .combine)
             .draggable(summary(event))
-            HStack(spacing: 16) {
+            .contextMenu {
                 if let onOpenDeadline {
                     Button {
                         onOpenDeadline(event.conference, event.deadline)
                     } label: {
                         Label(korean ? "상세 보기" : "Details", systemImage: "info.circle")
+                    }
+                }
+                ShareLink(item: summary(event)) {
+                    Label(korean ? "이 일정 공유" : "Share event", systemImage: "square.and.arrow.up")
+                }
+                if let source = sourceURL(event.conference) {
+                    Link(destination: source) {
+                        Label(korean ? "원문" : "Source", systemImage: "arrow.up.right.square")
+                    }
+                }
+            }
+            let layout = size.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 16))
+            layout {
+                if let onOpenDeadline {
+                    Button {
+                        onOpenDeadline(event.conference, event.deadline)
+                    } label: {
+                        Label(korean ? "상세 보기" : "Details", systemImage: "info.circle")
+                            .frame(minHeight: 44)
                     }
                     .accessibilityHint("\(title) · \(label)")
                     .accessibilityIdentifier("calendar.agenda.open.\(event.conference.id).\(event.deadline.id)")
@@ -121,6 +153,7 @@ struct ConferenceCalendarAgenda: View {
                 if let source = sourceURL(event.conference) {
                     Link(destination: source) {
                         Label(korean ? "원문" : "Source", systemImage: "arrow.up.right.square")
+                            .frame(minHeight: 44)
                     }
                     .accessibilityHint(title)
                 }
@@ -136,7 +169,8 @@ struct ConferenceCalendarAgenda: View {
 
     private func agendaLabel(_ event: ConferenceCalendarEvent) -> String {
         if event.isOngoing {
-            let name = event.deadline.label.replacingOccurrences(of: " Start", with: "", options: .caseInsensitive)
+            let phase = ConferenceShortcutEntry(conference: event.conference, deadline: event.deadline).phase(korean: korean)
+            let name = phase.replacingOccurrences(of: " 시작", with: "").replacingOccurrences(of: " Start", with: "", options: .caseInsensitive)
             return korean ? "\(name) · 진행 중" : "\(name) · In progress"
         }
         return ConferenceShortcutEntry(conference: event.conference, deadline: event.deadline).phase(korean: korean)

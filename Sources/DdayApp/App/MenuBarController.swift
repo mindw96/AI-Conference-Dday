@@ -25,6 +25,7 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     private var calendarWindow: NSWindow?
     private let calendarSelection = CalendarSelection()
     private var lastSelectedWebsiteURL: URL?
+    private var lastRemovedDeadline: UserDeadline?
     private var isUpdatingConferences = false
     private var startupError: Error?
     private var renderedPresentation: StatusPresentation?
@@ -114,8 +115,22 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
             return
         }
 
-        let displayText = menuBarTitle(selection: selection)
-        applyMenuBarTitle(displayText)
+        guard let display = try? calculator.display(for: selection.deadline) else {
+            applyMenuBarTitle("\(selection.conferenceName) ?")
+            return
+        }
+
+        let title: String
+        switch settings.menuBarDisplayMode {
+        case .ddayOnly:
+            title = display.text
+        case .conferenceAndDday:
+            title = "\(selection.conferenceName) \(display.text)"
+        case .conferenceAndDate:
+            title = "\(selection.conferenceName) \(localShortDate(for: display.deadlineDate))"
+        }
+        let detail = selection.title(korean: text.usesKorean)
+        applyMenuBarTitle(title, description: "\(detail) · \(display.text) · \(sourceDateText(for: selection.deadline))")
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -127,6 +142,12 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         if let startupError {
             menu.addItem(infoItem(text.couldNotStart, emphasis: true))
             menu.addItem(infoItem(String(describing: startupError)))
+            menu.addItem(.separator())
+        }
+        if let removed = lastRemovedDeadline {
+            let undo = NSMenuItem(title: text.undoRemoval(removed.name), action: #selector(undoRemoveCustomDday), keyEquivalent: "z")
+            undo.target = self
+            menu.addItem(undo)
             menu.addItem(.separator())
         }
         for item in updatedMenu.items {
@@ -142,9 +163,16 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         return true
     }
 
-    private func applyMenuBarTitle(_ title: String) {
+    private func applyMenuBarTitle(_ title: String, description: String? = nil) {
         guard let button = statusItem.button else {
             return
+        }
+
+        // Different deadlines can share the same D-Day badge.
+        let label = description ?? title
+        if button.toolTip != label {
+            button.toolTip = label
+            button.setAccessibilityLabel(label)
         }
 
         let presentation = StatusPresentation(
@@ -158,8 +186,6 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
             return
         }
         renderedPresentation = presentation
-        button.toolTip = title
-        button.setAccessibilityLabel(title)
 
         switch presentation.style {
         case .plain:
@@ -208,12 +234,12 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
         let next = candidates
             .compactMap { selection -> (SelectedDeadline, Date)? in
-                guard let date = try? calculator.date(for: selection.deadline),
-                      date >= now else {
+                guard let display = try? calculator.display(for: selection.deadline, now: now),
+                      display.remainingSeconds >= 0 else {
                     return nil
                 }
 
-                return (selection, date)
+                return (selection, display.deadlineDate)
             }
             .min { $0.1 < $1.1 }?.0 ?? candidates.first
 
@@ -227,30 +253,17 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         return next
     }
 
-    private func menuBarTitle(selection: SelectedDeadline) -> String {
-        guard let display = try? calculator.display(for: selection.deadline) else {
-            return "\(selection.conferenceName) ?"
-        }
-
-        switch settings.menuBarDisplayMode {
-        case .ddayOnly:
-            return display.text
-        case .conferenceAndDday:
-            return "\(selection.conferenceName) \(display.text)"
-        case .conferenceAndDate:
-            return "\(selection.conferenceName) \(localShortDate(for: selection.deadline))"
-        }
-    }
-
     private func menu(selected: SelectedDeadline) -> NSMenu {
         let menu = NSMenu()
 
         if let display = try? calculator.display(for: selected.deadline) {
             let title = "\(selected.conferenceName) \(display.text)"
             menu.addItem(infoItem(title, emphasis: true))
-            menu.addItem(infoItem(selected.deadline.label))
+            menu.addItem(infoItem(selected.phase(korean: text.usesKorean)))
             menu.addItem(infoItem(sourceDateText(for: selected.deadline)))
-            menu.addItem(infoItem("\(text.local): \(localDateText(for: selected.deadline))"))
+            if selected.deadline.time != nil {
+                menu.addItem(infoItem("\(text.local): \(localDateText(for: display.deadlineDate))"))
+            }
         } else {
             menu.addItem(infoItem(text.unableToCalculate))
         }
@@ -272,9 +285,7 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         }
 
         menu.addItem(.separator())
-        let addCustomItem = NSMenuItem(title: text.addCustomDday, action: #selector(addCustomDday), keyEquivalent: "")
-        addCustomItem.target = self
-        menu.addItem(addCustomItem)
+        menu.addItem(addCustomMenuItem())
         if !userDeadlineStore.deadlines.isEmpty {
             menu.addItem(userDeadlineMenu(selected: selected))
         }
@@ -468,9 +479,7 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         menu.addItem(displayModeMenu())
         menu.addItem(visualStyleMenu())
         menu.addItem(languageMenu())
-        let addCustomItem = NSMenuItem(title: text.addCustomDday, action: #selector(addCustomDday), keyEquivalent: "")
-        addCustomItem.target = self
-        menu.addItem(addCustomItem)
+        menu.addItem(addCustomMenuItem())
         menu.addItem(.separator())
         menu.addItem(conferenceUpdateMenuItem())
         if let updateItem = appUpdater.menuItem(title: text.checkForAppUpdates) {
@@ -489,7 +498,8 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         deadline: ConferenceDeadline
     ) -> String {
         let dday = (try? calculator.display(for: deadline).text) ?? "?"
-        return "\(deadline.label) - \(dday)"
+        let phase = ConferenceShortcutEntry(conference: conference, deadline: deadline).phase(korean: text.usesKorean)
+        return "\(phase) - \(dday)"
     }
 
     private func userDeadlineMenuTitle(_ userDeadline: UserDeadline) -> String {
@@ -518,11 +528,11 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         }
 
         return conference.deadlines.allSatisfy { deadline in
-            guard let date = try? calculator.date(for: deadline) else {
+            guard let display = try? calculator.display(for: deadline, now: now) else {
                 return false
             }
 
-            return date < now
+            return display.remainingSeconds < 0
         }
     }
 
@@ -538,14 +548,13 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     }
 
     private func sourceDateText(for deadline: ConferenceDeadline) -> String {
-        "\(deadline.date) \(deadline.time ?? "23:59") \(deadline.timezone)"
+        if let status = deadline.timeStatus(korean: text.usesKorean) {
+            return "\(deadline.date) \(deadline.timezone) · \(status)"
+        }
+        return [deadline.date, deadline.time, deadline.timezone].compactMap { $0 }.joined(separator: " ")
     }
 
-    private func localDateText(for deadline: ConferenceDeadline) -> String {
-        guard let date = try? calculator.date(for: deadline) else {
-            return sourceDateText(for: deadline)
-        }
-
+    private func localDateText(for date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = .current
         formatter.timeZone = .current
@@ -553,11 +562,7 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         return formatter.string(from: date)
     }
 
-    private func localShortDate(for deadline: ConferenceDeadline) -> String {
-        guard let date = try? calculator.date(for: deadline) else {
-            return deadline.date
-        }
-
+    private func localShortDate(for date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = .current
         formatter.timeZone = .current
@@ -615,8 +620,14 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         return item
     }
 
+    private func addCustomMenuItem() -> NSMenuItem {
+        let item = NSMenuItem(title: text.addCustomDday, action: #selector(addCustomDday), keyEquivalent: "n")
+        item.target = self
+        return item
+    }
+
     private func calendarMenuItem() -> NSMenuItem {
-        let item = NSMenuItem(title: text.conferenceCalendar, action: #selector(showConferenceCalendar), keyEquivalent: "")
+        let item = NSMenuItem(title: text.conferenceCalendar, action: #selector(showConferenceCalendar), keyEquivalent: "k")
         item.target = self
         return item
     }
@@ -739,57 +750,26 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     }
 
     @objc private func addCustomDday() {
-        let fields = CustomDeadlineFields(text: text)
         let alert = NSAlert()
         alert.messageText = text.addCustomDday
         alert.informativeText = text.customDdayHelp
         alert.alertStyle = .informational
-        alert.accessoryView = fields.view
-        alert.addButton(withTitle: text.add)
+        let add = alert.addButton(withTitle: text.add)
         alert.addButton(withTitle: text.cancel)
+        let fields = CustomDeadlineFields(text: text, addButton: add)
+        alert.accessoryView = fields.view
+        alert.window.initialFirstResponder = fields.nameField
 
         NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertFirstButtonReturn else {
+        while alert.runModal() == .alertFirstButtonReturn {
+            fields.validate()
+            guard let deadline = fields.validatedDeadline else { continue }
+            addAndSelect(deadline)
             return
         }
+    }
 
-        let name = fields.name
-        let label = fields.label.isEmpty ? text.defaultDeadlineLabel : fields.label
-        let date = fields.date
-        let time = fields.time.isEmpty ? nil : fields.time
-        let timezone = fields.timezone.isEmpty ? TimeZone.current.identifier : fields.timezone
-
-        guard !name.isEmpty, !date.isEmpty else {
-            showError(message: text.invalidCustomDday)
-            return
-        }
-
-        let deadline = ConferenceDeadline(
-            id: "deadline",
-            label: label,
-            date: date,
-            time: time,
-            timezone: timezone,
-            type: .submission,
-            isPrimary: true
-        )
-
-        do {
-            _ = try calculator.date(for: deadline)
-        } catch {
-            showError(message: text.invalidCustomDday)
-            return
-        }
-
-        let userDeadline = UserDeadline(
-            id: UUID().uuidString,
-            name: name,
-            label: label,
-            date: date,
-            time: time,
-            timezone: timezone,
-            createdAt: Date()
-        )
+    private func addAndSelect(_ userDeadline: UserDeadline) {
         userDeadlineStore.add(userDeadline)
         settings.selectedDeadline = DeadlineSelection(
             conferenceID: userDeadlineConferenceID,
@@ -800,13 +780,21 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
     @objc private func removeSelectedCustomDday() {
         guard let selectedDeadline = settings.selectedDeadline,
-              selectedDeadline.conferenceID == userDeadlineConferenceID else {
+              selectedDeadline.conferenceID == userDeadlineConferenceID,
+              let removed = userDeadlineStore.deadline(id: selectedDeadline.deadlineID) else {
             return
         }
 
+        lastRemovedDeadline = removed
         userDeadlineStore.remove(id: selectedDeadline.deadlineID)
         settings.selectedDeadline = nil
         refresh()
+    }
+
+    @objc private func undoRemoveCustomDday() {
+        guard let removed = lastRemovedDeadline else { return }
+        lastRemovedDeadline = nil
+        addAndSelect(removed)
     }
 
     private func showError(message: String) {
@@ -901,16 +889,24 @@ private struct SelectedDeadline {
     let deadlineID: String
     let conferenceName: String
     let deadline: ConferenceDeadline
-    let websiteURL: URL?
-    let isUserDefined: Bool
+    private let entry: ConferenceShortcutEntry?
+    var websiteURL: URL? { entry?.conference.websiteUrl }
+    var isUserDefined: Bool { entry == nil }
+
+    func phase(korean: Bool) -> String {
+        entry?.phase(korean: korean) ?? deadline.label
+    }
+
+    func title(korean: Bool) -> String {
+        entry?.title(korean: korean) ?? "\(conferenceName) · \(deadline.label)"
+    }
 
     init(conference: Conference, deadline: ConferenceDeadline) {
         self.conferenceID = conference.id
         self.deadlineID = deadline.id
         self.conferenceName = conference.name
         self.deadline = deadline
-        self.websiteURL = conference.websiteUrl
-        self.isUserDefined = false
+        self.entry = ConferenceShortcutEntry(conference: conference, deadline: deadline)
     }
 
     init(userDeadline: UserDeadline) {
@@ -918,8 +914,7 @@ private struct SelectedDeadline {
         self.deadlineID = userDeadline.id
         self.conferenceName = userDeadline.name
         self.deadline = userDeadline.deadline
-        self.websiteURL = nil
-        self.isUserDefined = true
+        self.entry = nil
     }
 }
 
@@ -1008,77 +1003,100 @@ private final class MenuInfoRow: NSView {
 }
 
 @MainActor
-private final class CustomDeadlineFields {
-    let view: NSView
+private final class CustomDeadlineFields: NSObject, NSTextFieldDelegate {
+    let view = NSStackView()
+    let nameField = NSTextField()
+    let labelField = NSTextField()
+    let dateField = NSDatePicker()
+    let timeField = NSTextField()
+    let timezoneField = NSTextField()
+    let errorField = NSTextField(labelWithString: "")
+    private let text: MenuText
+    private let addButton: NSButton
+    private let id = UUID().uuidString
+    private(set) var validatedDeadline: UserDeadline?
 
-    private let nameField = NSTextField()
-    private let labelField = NSTextField()
-    private let dateField = NSTextField()
-    private let timeField = NSTextField()
-    private let timezoneField = NSTextField()
-
-    var name: String {
-        trimmed(nameField.stringValue)
-    }
-
-    var label: String {
-        trimmed(labelField.stringValue)
-    }
-
-    var date: String {
-        trimmed(dateField.stringValue)
-    }
-
-    var time: String {
-        trimmed(timeField.stringValue)
-    }
-
-    var timezone: String {
-        trimmed(timezoneField.stringValue)
-    }
-
-    init(text: MenuText) {
-        let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.spacing = 8
-        stack.alignment = .leading
-        stack.translatesAutoresizingMaskIntoConstraints = false
+    init(text: MenuText, addButton: NSButton) {
+        self.text = text
+        self.addButton = addButton
+        super.init()
+        view.orientation = .vertical
+        view.spacing = 8
+        view.alignment = .leading
 
         nameField.placeholderString = text.customNamePlaceholder
         labelField.placeholderString = text.customLabelPlaceholder
-        dateField.placeholderString = "2026-07-28"
-        timeField.placeholderString = "23:59"
+        dateField.datePickerStyle = .textFieldAndStepper
+        dateField.datePickerElements = .yearMonthDay
+        dateField.calendar = Calendar(identifier: .gregorian)
+        dateField.timeZone = .current
+        dateField.dateValue = Date()
+        dateField.target = self
+        dateField.action = #selector(validate)
+        timeField.placeholderString = text.customTimePlaceholder
         timezoneField.placeholderString = TimeZone.current.identifier
         timezoneField.stringValue = TimeZone.current.identifier
 
-        stack.addArrangedSubview(Self.row(label: text.customName, field: nameField))
-        stack.addArrangedSubview(Self.row(label: text.customLabel, field: labelField))
-        stack.addArrangedSubview(Self.row(label: text.customDate, field: dateField))
-        stack.addArrangedSubview(Self.row(label: text.customTime, field: timeField))
-        stack.addArrangedSubview(Self.row(label: text.customTimezone, field: timezoneField))
-
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 160))
-        container.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: container.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: container.bottomAnchor)
-        ])
-        view = container
+        for field in [nameField, labelField, timeField, timezoneField] { field.delegate = self }
+        view.addArrangedSubview(Self.row(label: text.customName, field: nameField))
+        view.addArrangedSubview(Self.row(label: text.customLabel, field: labelField))
+        view.addArrangedSubview(Self.row(label: text.customDate, field: dateField))
+        view.addArrangedSubview(Self.row(label: text.customTime, field: timeField))
+        view.addArrangedSubview(Self.row(label: text.customTimezone, field: timezoneField))
+        errorField.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        errorField.widthAnchor.constraint(equalToConstant: 340).isActive = true
+        errorField.textColor = .secondaryLabelColor
+        view.addArrangedSubview(errorField)
+        validate()
+        view.frame.size = view.fittingSize
     }
 
-    private static func row(label: String, field: NSTextField) -> NSView {
+    func controlTextDidChange(_ obj: Notification) {
+        validate()
+    }
+
+    @objc func validate() {
+        let name = trimmed(nameField.stringValue)
+        let label = trimmed(labelField.stringValue)
+        let time = trimmed(timeField.stringValue)
+        let timezone = trimmed(timezoneField.stringValue)
+        // Keep the civil date shown by the picker when the source time zone changes.
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = dateField.timeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+        let draft = UserDeadline(
+            id: id, name: name, label: label.isEmpty ? text.defaultDeadlineLabel : label,
+            date: formatter.string(from: dateField.dateValue),
+            time: time.isEmpty ? nil : time,
+            timezone: timezone.isEmpty ? TimeZone.current.identifier : timezone,
+            createdAt: Date()
+        )
+        let message: String?
+        do {
+            _ = try DeadlineCalculator().date(for: draft.deadline)
+            message = name.isEmpty ? text.missingName : nil
+        } catch DeadlineCalculationError.invalidTimeZone {
+            message = text.invalidTimezone
+        } catch DeadlineCalculationError.invalidTime {
+            message = text.invalidTime
+        } catch {
+            message = text.invalidDate
+        }
+        validatedDeadline = message == nil ? draft : nil
+        addButton.isEnabled = message == nil
+        errorField.stringValue = message ?? ""
+    }
+
+    private static func row(label: String, field: NSControl) -> NSView {
         let row = NSStackView()
         row.orientation = .horizontal
         row.spacing = 8
         row.alignment = .centerY
-
         let labelView = NSTextField(labelWithString: label)
-        labelView.frame.size.width = 92
         labelView.widthAnchor.constraint(equalToConstant: 92).isActive = true
         field.widthAnchor.constraint(equalToConstant: 240).isActive = true
-
+        field.setAccessibilityLabel(label)
         row.addArrangedSubview(labelView)
         row.addArrangedSubview(field)
         return row
@@ -1243,10 +1261,14 @@ private struct MenuText {
         usesKorean ? "선택한 사용자 D-Day 삭제" : "Remove Selected Custom D-Day"
     }
 
+    func undoRemoval(_ name: String) -> String {
+        usesKorean ? "‘\(name)’ 삭제 실행 취소" : "Undo Removal of “\(name)”"
+    }
+
     var customDdayHelp: String {
         usesKorean
-            ? "목록에 없는 학회나 개인 마감일을 직접 추가합니다. 날짜는 yyyy-MM-dd 형식으로 입력해 주세요."
-            : "Add a conference or personal deadline that is not in the built-in list. Use yyyy-MM-dd for the date."
+            ? "추가한 일정을 메뉴 막대에 표시합니다. 시각을 비워 두면 날짜만 추적합니다."
+            : "Show the new deadline in the menu bar. Leave the time blank to track just the date."
     }
 
     var add: String {
@@ -1257,10 +1279,24 @@ private struct MenuText {
         usesKorean ? "취소" : "Cancel"
     }
 
-    var invalidCustomDday: String {
-        usesKorean
-            ? "입력값을 확인해 주세요. 날짜는 yyyy-MM-dd, 시간은 HH:mm 형식이어야 합니다."
-            : "Please check the values. Date must use yyyy-MM-dd and time must use HH:mm."
+    var missingName: String {
+        usesKorean ? "일정 이름을 입력해 주세요." : "Enter a name for this deadline."
+    }
+
+    var invalidDate: String {
+        usesKorean ? "해당 시간대의 날짜와 시각을 확인해 주세요." : "Check the date and time in this time zone."
+    }
+
+    var invalidTime: String {
+        usesKorean ? "시각은 00:00~23:59 사이로 입력해 주세요." : "Enter a time from 00:00 to 23:59."
+    }
+
+    var invalidTimezone: String {
+        usesKorean ? "Asia/Seoul, UTC 또는 AoE와 같은 시간대를 입력해 주세요." : "Use a time zone like Asia/Seoul, UTC or AoE."
+    }
+
+    var customTimePlaceholder: String {
+        usesKorean ? "선택 사항 (예: 17:30)" : "Optional (e.g. 17:30)"
     }
 
     var defaultDeadlineLabel: String {

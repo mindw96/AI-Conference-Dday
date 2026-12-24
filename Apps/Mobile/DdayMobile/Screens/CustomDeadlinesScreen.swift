@@ -19,6 +19,7 @@ struct CustomDeadlinesScreen: View {
                     }
                 }
             }
+            .safeAreaInset(edge: .bottom) { DeadlineChangeBanner() }
             .navigationTitle(model.text.customTitle)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -43,36 +44,16 @@ private struct CustomDeadlineRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(summary.title)
-                        .font(.headline)
-                    Text(summary.deadlineLabel)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Text(summary.display.text)
-                    .font(.title3.monospacedDigit().bold())
-            }
+            DeadlineRowLabel(title: summary.title, subtitle: summary.deadlineLabel, countdown: summary.display.text)
 
             Text(summary.localDateText)
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            Button {
-                model.select(summary.source)
-            } label: {
-                Label(
-                    model.isSelected(summary.source) ? model.text.selected : model.text.setMainDday,
-                    systemImage: model.isSelected(summary.source) ? "checkmark.circle.fill" : "pin"
-                )
-            }
-            .buttonStyle(.bordered)
+            DeadlineSelectionButtons(source: summary.source)
         }
         .padding(.vertical, 6)
-        .swipeActions {
+        .swipeActions(allowsFullSwipe: false) {
             Button(role: .destructive) {
                 model.removeCustomDeadline(source: summary.source)
             } label: {
@@ -102,6 +83,8 @@ private struct AddCustomDeadlineSheet: View {
                         Text("AoE").tag(CustomDeadlineTimezone.aoe)
                         Text(model.text.localTimezone).tag(CustomDeadlineTimezone.local)
                     }
+                } footer: {
+                    Text(model.text.korean ? "저장하면 이 일정이 메인 D-Day로 설정됩니다." : "Saving sets this as your main D-Day.")
                 }
             }
             .navigationTitle(model.text.addCustomDday)

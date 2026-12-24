@@ -32,8 +32,8 @@ public struct ConferenceShortcutCatalog: Sendable {
         text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
     }
 
-    /// Today counts as day one. Known times use the device calendar, unknown times the
-    /// published calendar day in the source zone. Never treat a missing time as 23:59.
+    /// Today counts as day one in the device calendar. Unknown times retain the
+    /// published date and never participate in instant-based cutoff checks.
     public func upcoming(days: Int, now: Date = .now, timeZone: TimeZone = .current) -> [ConferenceShortcutEntry] {
         guard days > 0 else { return [] }
         return entries.compactMap { entry -> (ConferenceShortcutEntry, Int, Date?)? in
@@ -65,6 +65,16 @@ public struct ConferenceShortcutEntry: Identifiable, Sendable {
     public func phase(korean: Bool) -> String {
         guard korean else { return deadline.label }
         switch deadline.id {
+        case "conference-start": return "학회 시작"
+        case "conference-end": return "학회 종료"
+        case "main-conference-start": return "본 학회 시작"
+        case "main-conference-end": return "본 학회 종료"
+        case "atlanta-conference-start": return "애틀랜타 본 학회 시작"
+        case "atlanta-conference-end": return "애틀랜타 본 학회 종료"
+        case "paris-conference-start": return "파리 본 학회 시작"
+        case "paris-conference-end": return "파리 본 학회 종료"
+        case "hengqin-conference-start": return "헝친 위성 행사 시작"
+        case "hengqin-conference-end": return "헝친 위성 행사 종료"
         case "abstract": return "초록 마감"
         case "registration": return "논문 등록 마감"
         case "full-paper": return "본문 마감"
@@ -93,20 +103,10 @@ public struct ConferenceShortcutEntry: Identifiable, Sendable {
     }
 
     fileprivate func timing(now: Date, timeZone: TimeZone) -> (days: Int, instant: Date?)? {
-        let calculator = DeadlineCalculator()
-        if deadline.time != nil {
-            guard let display = try? calculator.display(for: deadline, now: now, displayTimeZone: timeZone) else { return nil }
-            return (display.days, display.deadlineDate)
+        guard let display = try? DeadlineCalculator().display(for: deadline, now: now, displayTimeZone: timeZone) else {
+            return nil
         }
-
-        guard let zone = try? calculator.resolvedTimeZone(deadline.timezone) else { return nil }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        let parts = deadline.date.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3,
-              let day = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])),
-              let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: day).day else { return nil }
-        return (days, nil)
+        return (display.days, deadline.time == nil ? nil : display.deadlineDate)
     }
 
     public func text(now: Date = .now, timeZone: TimeZone = .current,
@@ -129,9 +129,7 @@ public struct ConferenceShortcutEntry: Identifiable, Sendable {
             lines.append(instant.formatted(style))
             let original = "\(deadline.date) \(time) \(deadline.timezone)"
             lines.append(korean ? "원문 \(original)" : "Original \(original)")
-        } else {
-            let allDay = deadline.type == .conferenceStart || deadline.type == .conferenceEnd
-            let status = allDay ? (korean ? "종일" : "All day") : (korean ? "시각 미공개" : "Time unspecified")
+        } else if let status = deadline.timeStatus(korean: korean) {
             lines.append("\(deadline.date) \(deadline.timezone) · \(status)")
         }
         if let source = [conference.sourceUrl, conference.websiteUrl].first(where: \.isWebURL) {

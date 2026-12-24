@@ -36,9 +36,42 @@ extension MenuBarController {
                       && calendarItems.first?.title == (language == .korean ? "학회 달력" : "Conference Calendar")
                       && calendarItems.first?.isEnabled == true,
                       "Accessible calendar in \(language) \(date == nil ? "empty" : "selected") menu")
+                let add = menu.items.first { $0.action == #selector(addCustomDday) }
+                let shortcuts = menu.items.filter { !$0.keyEquivalent.isEmpty }.map(\.keyEquivalent)
+                let commandN = add?.keyEquivalent == "n" && add?.keyEquivalentModifierMask == .command
+                let commandK = calendarItems.first?.keyEquivalent == "k" && calendarItems.first?.keyEquivalentModifierMask == .command
+                check(commandN && commandK && add?.target === controller && add?.isEnabled == true
+                      && Set(shortcuts).count == shortcuts.count,
+                      "Distinct Command-N and Command-K menu shortcuts in \(language) \(date == nil ? "empty" : "selected") menu")
                 controller.refreshTimer?.invalidate()
                 NSStatusBar.system.removeStatusItem(controller.statusItem)
             }
+        }
+        for language in [AppLanguage.korean, .english] {
+            let text = MenuText(language: language)
+            let add = NSButton()
+            let fields = CustomDeadlineFields(text: text, addButton: add)
+            check(!add.isEnabled && fields.errorField.stringValue == text.missingName,
+                  "Custom deadline requires a name in \(language)")
+            fields.nameField.stringValue = "  Personal  "
+            fields.dateField.dateValue = Calendar(identifier: .gregorian)
+                .date(from: DateComponents(year: 2028, month: 2, day: 29, hour: 12))!
+            fields.timezoneField.stringValue = "Unknown/Zone"
+            fields.validate()
+            check(!add.isEnabled && fields.errorField.stringValue == text.invalidTimezone,
+                  "Custom deadline flags the time zone in \(language)")
+            fields.timezoneField.stringValue = "AoE"
+            fields.timeField.stringValue = "24:00"
+            fields.validate()
+            check(!add.isEnabled && fields.errorField.stringValue == text.invalidTime,
+                  "Custom deadline flags the time in \(language)")
+            fields.timeField.stringValue = ""
+            fields.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+            let draft = fields.validatedDeadline
+            check(add.isEnabled && fields.errorField.stringValue.isEmpty && draft?.name == "Personal"
+                  && draft?.label == text.defaultDeadlineLabel && draft?.date == "2028-02-29"
+                  && draft?.time == nil && draft?.timezone == "AoE",
+                  "Correcting input preserves the chosen civil day, name and optional time in \(language)")
         }
         for date in ["2099-12-31", "2000-01-01"] {
             let controller = makeController(date: date)
@@ -48,8 +81,35 @@ extension MenuBarController {
             controller.menuNeedsUpdate(menu)
             let customItems = menu.items.first { $0.title == "Custom D-Days" }?.submenu?.items ?? []
             check(customItems.first?.state == .on, "Custom checkmark for \(date)")
+            let original = controller.userDeadlineStore.deadlines
             controller.removeSelectedCustomDday()
             check(controller.userDeadlineStore.deadlines.isEmpty, "Remove automatically selected custom deadline for \(date)")
+            controller.settings.appLanguage = date == "2099-12-31" ? .korean : .english
+            controller.menuNeedsUpdate(menu)
+            let undo = menu.items.first { $0.action == #selector(undoRemoveCustomDday) }
+            check(undo?.title == controller.text.undoRemoval("Personal") && undo?.target === controller,
+                  "Empty menu offers a localized undo action for \(date)")
+            controller.undoRemoveCustomDday()
+            controller.undoRemoveCustomDday()
+            controller.menuNeedsUpdate(menu)
+            check(controller.userDeadlineStore.deadlines == original
+                  && controller.settings.selectedDeadline?.deadlineID == "custom-uuid"
+                  && !menu.items.contains { $0.action == #selector(undoRemoveCustomDday) },
+                  "Undo restores the selected deadline exactly once for \(date)")
+            controller.settings.menuBarDisplayMode = .ddayOnly
+            controller.refresh()
+            let oldTitle = controller.renderedPresentation?.title
+            controller.addAndSelect(UserDeadline(id: "second", name: "Second", label: "New phase",
+                                                date: date, time: "12:00", timezone: "UTC", createdAt: .now))
+            let button = controller.statusItem.button
+            check(controller.renderedPresentation?.title == oldTitle
+                  && button?.toolTip?.contains("Second · New phase") == true
+                  && button?.accessibilityLabel() == button?.toolTip,
+                  "Equal D-Day values still update the status description for \(date)")
+            controller.removeSelectedCustomDday()
+            check(controller.settings.selectedDeadline?.deadlineID == "custom-uuid", "Fallback after deletion for \(date)")
+            controller.undoRemoveCustomDday()
+            check(controller.settings.selectedDeadline?.deadlineID == "second", "Undo reselects user deadline for \(date)")
             controller.refreshTimer?.invalidate()
             NSStatusBar.system.removeStatusItem(controller.statusItem)
         }
@@ -60,7 +120,13 @@ extension MenuBarController {
         }
         let menu = controller.statusItem.menu!
         controller.menuNeedsUpdate(menu)
-        controller.showConferenceCalendar()
+        func command(_ key: String, code: UInt16, window: NSWindow? = nil) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window?.windowNumber ?? 0,
+                             context: nil, characters: key, charactersIgnoringModifiers: key,
+                             isARepeat: false, keyCode: code)!
+        }
+        check(menu.performKeyEquivalent(with: command("k", code: 40)), "Command-K opens the calendar from the menu")
         let window = controller.calendarWindow
         check(window?.isVisible == true && window?.title == "Conference Calendar", "Calendar opens for an empty catalog")
         window?.close()
@@ -72,6 +138,17 @@ extension MenuBarController {
         let host = window?.contentViewController as? NSHostingController<MacCalendar>
         check(!controller.store.conferences.isEmpty && host?.rootView.store.conferences == controller.store.conferences,
               "Open calendar receives the updated catalog")
+        if let conference = controller.store.conferences.first {
+            controller.settings.appLanguage = .korean
+            let deadline = ConferenceDeadline(id: "full-paper", label: "Full Paper", date: "2028-02-29",
+                                              time: nil, timezone: "AoE", type: .submission, isPrimary: true)
+            let selected = SelectedDeadline(conference: conference, deadline: deadline)
+            let rows = controller.menu(selected: selected).items.compactMap { ($0.view?.subviews.first as? NSTextField)?.stringValue }
+            check(rows.count == 3 && rows[1] == "본문 마감" && rows[2] == "2028-02-29 AoE · 시각 미공개",
+                  "Date-only selection shows the published day and zone without a fabricated time")
+            check(controller.deadlineMenuTitle(conference: conference, deadline: deadline).hasPrefix("본문 마감"),
+                  "Conference submenu uses the localized deadline phase")
+        }
         controller.store = emptyStore
         let languageItem = NSMenuItem()
         languageItem.representedObject = AppLanguage.korean.rawValue
@@ -79,6 +156,18 @@ extension MenuBarController {
         check(window?.title == "학회 달력", "Open calendar follows the selected language")
         languageItem.representedObject = AppLanguage.english.rawValue
         controller.selectLanguage(languageItem)
+        if let window {
+            // Dispatch only to the hosted calendar, never to another application.
+            window.contentView?.layoutSubtreeIfNeeded()
+            let keys: [(String, UInt16, String)] = [("\u{F702}", 123, "previous month"),
+                                                     ("\u{F703}", 124, "next month"),
+                                                     ("t", 17, "today"), ("f", 3, "filter")]
+            for (key, code, action) in keys {
+                let event = command(key, code: code, window: window)
+                check(window.performKeyEquivalent(with: event), "Hosted calendar handles \(action) shortcut")
+            }
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+        }
         window?.close()
         check(menu.items.contains { $0.action == #selector(addCustomDday) }, "Empty catalog allows adding a custom deadline")
         check(menu.items.first?.isEnabled == false, "Informational menu rows remain disabled")

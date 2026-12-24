@@ -9,6 +9,16 @@ public struct ConferenceDeadline: Codable, Equatable, Identifiable, Sendable {
     public let type: DeadlineKind
     public let isPrimary: Bool
 
+    public var isAllDay: Bool {
+        time == nil && (type == .conferenceStart || type == .conferenceEnd)
+    }
+
+    public func timeStatus(korean: Bool) -> String? {
+        guard time == nil else { return nil }
+        if isAllDay { return korean ? "종일" : "All day" }
+        return korean ? "시각 미공개" : "Time unspecified"
+    }
+
     public init(
         id: String,
         label: String,
