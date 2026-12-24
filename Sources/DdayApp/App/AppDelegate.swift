@@ -20,12 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
 
         do {
-            guard let dataURL = Self.conferenceDataURL() else {
-                throw AppError.missingBundledData
-            }
-
             let conferenceDataUpdater = ConferenceDataUpdater()
-            let store = try conferenceDataUpdater.loadPreferred(bundledURL: dataURL)
+            let store = try conferenceDataUpdater.loadPreferred(bundledURL: Self.conferenceDataURL())
             menuBarController = MenuBarController(
                 store: store,
                 calculator: DeadlineCalculator(),
@@ -57,8 +53,4 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return nil
         #endif
     }
-}
-
-private enum AppError: Error {
-    case missingBundledData
 }

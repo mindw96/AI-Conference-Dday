@@ -3,6 +3,9 @@ import Foundation
 public struct ConferenceStore: Sendable {
     public let conferences: [Conference]
 
+    // Validated YYYY-MM-DD strings sort chronologically. An empty catalog has no check date.
+    var latestSourceCheck: String { conferences.lazy.map(\.sourceCheckedAt).max() ?? "" }
+
     public init(conferences: [Conference]) {
         self.conferences = conferences
     }
@@ -17,11 +20,16 @@ public struct ConferenceStore: Sendable {
         let conferences = try decoder.decode([Conference].self, from: data)
         // Validate before a downloaded catalog can replace the last usable cache.
         let calculator = DeadlineCalculator()
+        let day = Date.ISO8601FormatStyle().year().month().day()
         var conferenceIDs = Set<String>()
         for conference in conferences {
             guard !conference.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   conferenceIDs.insert(conference.id).inserted else {
                 throw ConferenceDataValidationError.invalidConferenceID(conference.id)
+            }
+            guard let checked = try? day.parse(conference.sourceCheckedAt),
+                  day.format(checked) == conference.sourceCheckedAt else {
+                throw ConferenceDataValidationError.invalidSourceCheckedAt(conference.id)
             }
             guard !conference.deadlines.isEmpty else {
                 throw ConferenceDataValidationError.missingDeadlines(conference.id)
@@ -56,6 +64,7 @@ public struct ConferenceStore: Sendable {
 public enum ConferenceDataValidationError: LocalizedError, Equatable {
     case invalidConferenceID(String)
     case invalidDeadlineID(String, String)
+    case invalidSourceCheckedAt(String)
     case missingDeadlines(String)
 
     public var errorDescription: String? {
@@ -64,6 +73,8 @@ public enum ConferenceDataValidationError: LocalizedError, Equatable {
             return "Conference data contains an empty or duplicate conference ID: \(id)."
         case .invalidDeadlineID(let conferenceID, let deadlineID):
             return "Conference \(conferenceID) contains an empty or duplicate deadline ID: \(deadlineID)."
+        case .invalidSourceCheckedAt(let id):
+            return "Conference \(id) has an invalid source check date."
         case .missingDeadlines(let id):
             return "Conference \(id) has no deadlines."
         }

@@ -30,7 +30,7 @@ enum DdayCoreChecks {
         try checkLoadsConferenceJSONFromData()
         try checkUnknownConferenceDataValuesUseFallbacks()
         try checkInvalidConferenceDataIsRejected()
-        try checkConferenceDataUpdaterFallsBackWhenCacheIsInvalid()
+        try checkPreferredConferenceData()
         try checkLoadsProjectConferenceData()
         try checkBundledMacConferenceDataMatchesPublicData()
         try checkBundledAndroidConferenceDataMatchesPublicData()
@@ -662,7 +662,7 @@ enum DdayCoreChecks {
         try expect(deadline.type == .submission, "unknown deadline type should fallback to submission")
     }
 
-    private static func checkConferenceDataUpdaterFallsBackWhenCacheIsInvalid() throws {
+    private static func checkPreferredConferenceData() throws {
         let fileManager = FileManager.default
         let fixtureURL = try require(Bundle.module.url(forResource: "conferences-fixture", withExtension: "json"))
         let temporaryDirectory = fileManager.temporaryDirectory
@@ -679,6 +679,29 @@ enum DdayCoreChecks {
             cacheURL: cacheURL,
             fileManager: fileManager
         )
+        let fixture = try JSONSerialization.jsonObject(with: Data(contentsOf: fixtureURL))
+        let template = try require((fixture as? [[String: Any]])?.first)
+        func catalog(_ source: String, dates: [String]) throws -> Data {
+            try JSONSerialization.data(withJSONObject: dates.enumerated().map { index, date in
+                template.merging(["id": "\(source)-\(index)", "sourceCheckedAt": date]) { _, new in new }
+            })
+        }
+        let bundledURL = temporaryDirectory.appendingPathComponent("bundled.json")
+        try catalog("bundle", dates: ["2026-01-01", "2026-06-12", "2026-02-01"]).write(to: bundledURL)
+        let initial = try updater.loadPreferred(bundledURL: bundledURL)
+        try expect(initial.conference(id: "bundle-1") != nil, "expected bundle without a cache")
+        for (date, expected) in [("2026-06-11", "bundle"), ("2026-06-12", "cache"), ("2026-06-13", "cache")] {
+            try catalog("cache", dates: ["2026-03-01", date, "2026-04-01"]).write(to: cacheURL)
+            let selected = try updater.loadPreferred(bundledURL: bundledURL)
+            try expect(selected.conference(id: "\(expected)-1") != nil, "expected \(expected) for cache checked \(date)")
+        }
+        try Data("invalid bundle".utf8).write(to: bundledURL)
+        let fallback = try updater.loadPreferred(bundledURL: bundledURL)
+        try expect(fallback.conference(id: "cache-1") != nil, "valid cache must survive an invalid bundle")
+
+        let cacheOnly = try updater.loadPreferred(bundledURL: nil)
+        try expect(cacheOnly.conference(id: "cache-1") != nil, "missing bundle should still use cache")
+
         let payloads = [("not JSON", Data("not json".utf8))] + (try invalidConferencePayloads())
         for (label, payload) in payloads {
             try payload.write(to: cacheURL)
@@ -709,6 +732,7 @@ enum DdayCoreChecks {
         let deadline = try require(deadlines.first)
         var catalogs: [(String, [[String: Any]])] = [
             ("duplicate conference ID", [conference, conference]),
+            ("invalid source date", [conference.merging(["sourceCheckedAt": "2026-02-30"]) { _, new in new }]),
             ("empty conference ID", [conference.merging(["id": " "]) { _, new in new }]),
             ("invalid conference timezone", [conference.merging(["timezone": "Not/AZone"]) { _, new in new }]),
             ("empty deadlines", [conference.merging(["deadlines": []]) { _, new in new }]),
