@@ -47,6 +47,18 @@ jobs:
       - name: Check mobile model and reminder scheduling
         run: bash Apps/Mobile/Checks/run.sh
 
+      - name: Check Watch deadlines
+        run: bash Apps/Mobile/Checks/run_watch.sh
+
+      - name: Check dual widgets
+        run: bash Apps/Mobile/Checks/run_dual_widgets.sh
+
+      - name: Check Mac menus and badge accessibility
+        run: bash scripts/check_macos_menu.sh
+
+      - name: Check conference shortcuts
+        run: bash scripts/check_shortcuts.sh
+
       - name: Validate mobile privacy manifest
         run: plutil -lint Apps/Mobile/DdayMobile/PrivacyInfo.xcprivacy
 
