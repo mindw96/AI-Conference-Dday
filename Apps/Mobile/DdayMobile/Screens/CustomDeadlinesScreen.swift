@@ -69,7 +69,7 @@ private struct AddCustomDeadlineSheet: View {
 
     @State private var name = ""
     @State private var label = "Deadline"
-    @State private var date = Date()
+    @State private var date = MobileAppModel.defaultCustomDeadlineDate()
     @State private var timezone: CustomDeadlineTimezone = .aoe
 
     var body: some View {

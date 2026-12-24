@@ -314,6 +314,10 @@ final class MobileAppModel: ObservableObject {
         secondarySource == source
     }
 
+    static func defaultCustomDeadlineDate(now: Date = .now, calendar: Calendar = .current) -> Date {
+        calendar.date(bySettingHour: 23, minute: 59, second: 0, of: now) ?? now
+    }
+
     func addCustomDeadline(
         name: String,
         label: String,

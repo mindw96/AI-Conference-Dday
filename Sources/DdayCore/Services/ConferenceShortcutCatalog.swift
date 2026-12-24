@@ -18,14 +18,27 @@ public struct ConferenceShortcutCatalog: Sendable {
     public func matching(_ query: String) -> [ConferenceShortcutEntry] {
         let words = Self.words(query.replacingOccurrences(of: "년", with: " "))
         guard !words.isEmpty else { return [] }
-        return entries.filter { entry in
+        let queryName = words.joined()
+        var exactNames: [ConferenceShortcutEntry] = []
+        var exactWords: [ConferenceShortcutEntry] = []
+        var prefixes: [ConferenceShortcutEntry] = []
+        for entry in entries {
             let conference = entry.conference
             let name = Self.words(conference.name)
-            let description = [conference.fullName, String(conference.year), entry.deadline.label,
+            let year = String(conference.year)
+            let aliases = [name.joined(), name.joined() + year]
+            let description = [conference.fullName, year, entry.deadline.label,
                                entry.deadline.id, entry.phase(korean: true)].joined(separator: " ")
-            let terms = Set(name + [name.joined(), name.joined() + String(conference.year)] + Self.words(description))
-            return words.allSatisfy { terms.contains($0) }
+            let terms = Set(name + aliases + Self.words(description))
+            if words.allSatisfy(terms.contains) {
+                // Keep IJCAI ahead of IJCAI-ECAI while retaining all matching editions and phases.
+                if aliases.contains(queryName) { exactNames.append(entry) }
+                else { exactWords.append(entry) }
+            } else if words.allSatisfy({ word in terms.contains { $0.hasPrefix(word) } }) {
+                prefixes.append(entry)
+            }
         }
+        return exactNames + exactWords + prefixes
     }
 
     private static func words(_ text: String) -> [String] {
