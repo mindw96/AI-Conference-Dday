@@ -14,7 +14,8 @@ private enum DualWidgetChecks {
         try checkDateOnlyTimeline()
         try checkPaletteContrast()
         try checkExpandedWidgetSelection()
-        print("PASS: 7 dual widget checks (legacy storage, independent removal, merged countdowns, bounded timeline continuation, date-only deadlines, contrast, preview selection)")
+        try checkSevenMidnights()
+        print("PASS: 8 dual widget checks (legacy storage, independent removal, merged countdowns, bounded timeline continuation, date-only deadlines, contrast, preview selection)")
     }
 
     private static func expect(_ condition: @autoclosure () -> Bool, _ message: String) throws {
@@ -68,8 +69,9 @@ private enum DualWidgetChecks {
                        "Legacy and current date-only snapshots must never invent a time or shift a day")
             try expect(event.refreshed(now: now.addingTimeInterval(6 * 3600), calendar: seoul).deadlineText == "D+1",
                        "Date-only snapshots must advance at local midnight")
-            try expect(MobileWidgetTimelinePlanner.entryDates(now: now, snapshot: event, calendar: seoul) == [now],
-                       "Date-only deadlines do not need countdown transitions")
+            let dates = MobileWidgetTimelinePlanner.entryDates(now: now, snapshot: event, calendar: seoul)
+            try expect(dates.count == 8 && dates.dropFirst().allSatisfy { $0 == seoul.startOfDay(for: $0) },
+                       "Date-only events need local midnights, never fabricated countdowns")
         }
         var paper = event
         let cutoff = ISO8601DateFormatter().date(from: "2026-11-12T12:00:00Z")!
@@ -149,6 +151,18 @@ private enum DualWidgetChecks {
         try expect(store.load() == main && store.loadSecondary() == nil, "Corrupt second must not invalidate main")
     }
 
+    private static func checkSevenMidnights() throws {
+        var west = calendar
+        west.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        for start in ["2027-03-13T12:00:00Z", "2027-11-06T12:00:00Z"] {
+            let today = ISO8601DateFormatter().date(from: start)!
+            let far = snapshot("ACL", minutes: 600 * 1440)
+            let dates = MobileWidgetTimelinePlanner.entryDates(now: today, snapshot: far, calendar: west)
+            let expected = (1...7).compactMap { west.date(byAdding: .day, value: $0, to: west.startOfDay(for: today)) }
+            try expect(dates == [today] + expected, "Seven local midnights across DST")
+        }
+    }
+
     private static func checkMergedTransitions() throws {
         let main = snapshot("ACL", minutes: 5)
         let secondary = snapshot("ICML", minutes: 8.5)
@@ -171,8 +185,12 @@ private enum DualWidgetChecks {
         let dates = plan.dates
         try expect(allDates.count > 90 && dates.count == 90, "Two offset countdowns must respect the 90-entry budget")
         try expect(snapshots.allSatisfy { dates.contains($0.deadlineDate) }, "Both exact deadlines must survive capping even if reload is delayed")
+        for value in snapshots {
+            try expect((1...30).allSatisfy { dates.contains(value.deadlineDate.addingTimeInterval(Double(-60 * $0))) },
+                       "The final half hour of each countdown takes priority")
+        }
         let continuous = allDates.prefix { dates.contains($0) }
-        try expect(plan.nextRefresh == continuous.last, "Reload must occur at the continuous horizon, before skipped transitions")
+        try expect(plan.nextRefresh > now && plan.nextRefresh == continuous.last, "Reload must occur at the continuous horizon, before skipped transitions")
         try expect(plan.nextRefresh < snapshots[0].deadlineDate, "Reload must not wait for appended deadline entries")
         try expect(dates == dates.sorted() && Set(dates).count == dates.count, "Reserved deadline entries must remain unique and ordered")
         let continued = MobileWidgetTimelinePlanner.timeline(now: plan.nextRefresh, snapshots: snapshots, calendar: calendar).dates
