@@ -88,6 +88,7 @@ data class DeadlineDisplay(
     val days: Long,
     val remainingSeconds: Long,
     val deadlineInstant: Instant,
+    val publishedDate: LocalDate? = null,
 )
 
 data class DeadlineSummary(
@@ -103,6 +104,7 @@ data class DeadlineSummary(
     val display: DeadlineDisplay,
 ) {
     fun localDateText(locale: Locale = Locale.getDefault()): String {
+        display.publishedDate?.let { return it.toString() }
         val formatter = DateTimeFormatter.ofPattern("MMM d 'at' h:mm a z", locale)
         return display.deadlineInstant
             .atZone(ZoneId.systemDefault())
@@ -118,6 +120,21 @@ data class CalendarEventDraft(
     val description: String,
     val url: String?,
 )
+
+fun DeadlineSummary.calendarEventDraft(description: String): CalendarEventDraft {
+    // CalendarContract uses UTC midnight for the inclusive start and exclusive end of an all-day event.
+    val day = display.publishedDate
+    val start = day?.atStartOfDay(ZoneOffset.UTC)?.toInstant() ?: display.deadlineInstant
+    val end = day?.plusDays(1)?.atStartOfDay(ZoneOffset.UTC)?.toInstant() ?: start.plusSeconds(30 * 60)
+    return CalendarEventDraft(
+        title = "$title - $deadlineLabel",
+        startMillis = start.toEpochMilli(),
+        endMillis = end.toEpochMilli(),
+        allDay = day != null,
+        description = description,
+        url = websiteUrl,
+    )
+}
 
 enum class AppLanguage(val rawValue: String) {
     System("system"),
@@ -154,20 +171,45 @@ enum class WidgetTextColor(val rawValue: String) {
 }
 
 object DeadlineCalculator {
-    private val defaultTime = LocalTime.of(23, 59)
-
     fun display(
         deadline: ConferenceDeadline,
         now: Instant = Instant.now(),
         displayZone: ZoneId = ZoneId.systemDefault(),
     ): DeadlineDisplay? {
-        val deadlineInstant = instant(deadline) ?: return null
+        val publishedDate: LocalDate?
+        val deadlineInstant: Instant
+        val cutoff: Instant
+        if (deadline.time == null) {
+            try {
+                publishedDate = LocalDate.parse(deadline.date)
+                val zone = resolveZone(deadline.timezone)
+                val tomorrow = publishedDate.plusDays(1)
+                val localEnd = tomorrow.atStartOfDay(displayZone).toInstant()
+                cutoff = when (deadline.type) {
+                    DeadlineKind.Abstract, DeadlineKind.Submission, DeadlineKind.Supplementary,
+                    DeadlineKind.CameraReady -> maxOf(localEnd, tomorrow.atStartOfDay(zone).toInstant())
+                    else -> localEnd
+                }
+                // Sort untimed entries after exact times on the published day.
+                deadlineInstant = localEnd.minusNanos(1)
+            } catch (_: DateTimeException) {
+                return null
+            }
+        } else {
+            publishedDate = null
+            deadlineInstant = instant(deadline) ?: return null
+            cutoff = deadlineInstant
+        }
         val today = now.atZone(displayZone).toLocalDate()
-        val deadlineDay = deadlineInstant.atZone(displayZone).toLocalDate()
-        val days = ChronoUnit.DAYS.between(today, deadlineDay)
-        val remainingSeconds = Duration.between(now, deadlineInstant).seconds
+        val deadlineDay = publishedDate ?: deadlineInstant.atZone(displayZone).toLocalDate()
+        val distance = ChronoUnit.DAYS.between(today, deadlineDay)
+        val days = if (distance < 0 && now < cutoff) 0L else distance
+        val remaining = Duration.between(now, cutoff)
+        val remainingSeconds = if (publishedDate != null && remaining.nano > 0 && now < cutoff) {
+            remaining.seconds + 1
+        } else remaining.seconds
         val text = when {
-            days == 0L && remainingSeconds > 0 -> countdownText(remainingSeconds)
+            publishedDate == null && days == 0L && remainingSeconds > 0 -> countdownText(remainingSeconds)
             days > 0 -> "D-$days"
             days == 0L -> "D-Day"
             else -> "D+${-days}"
@@ -178,13 +220,14 @@ object DeadlineCalculator {
             days = days,
             remainingSeconds = remainingSeconds,
             deadlineInstant = deadlineInstant,
+            publishedDate = publishedDate,
         )
     }
 
     fun instant(deadline: ConferenceDeadline): Instant? {
         return try {
             val date = LocalDate.parse(deadline.date)
-            val time = deadline.time?.let(LocalTime::parse) ?: defaultTime
+            val time = deadline.time?.let(LocalTime::parse) ?: return null
             val zone = resolveZone(deadline.timezone)
             ZonedDateTime.of(LocalDateTime.of(date, time), zone).toInstant()
         } catch (_: DateTimeException) {
@@ -220,7 +263,7 @@ fun Conference.summaryFor(
         title = name,
         subtitle = fullName,
         deadlineLabel = deadline.label,
-        sourceDateText = "${deadline.date} ${deadline.time ?: "23:59"} ${deadline.timezone}",
+        sourceDateText = listOfNotNull(deadline.date, deadline.time, deadline.timezone).joinToString(" "),
         websiteUrl = websiteUrl,
         sourceUrl = sourceUrl,
         source = DeadlineSource.ConferenceSource(id, deadline.id),

@@ -85,7 +85,7 @@ struct MobileDeadlineSummary: Identifiable {
             title: title, deadlineText: display.text, deadlineLabel: deadlineLabel,
             localDateText: localDateText, sourceDateText: sourceDateText,
             deadlineDate: display.deadlineDate, updatedAt: Date(),
-            hasExactTime: hasExactTime, phaseID: phaseID
+            hasExactTime: hasExactTime, phaseID: phaseID, sourceDayEnd: display.sourceDayEnd
         )
     }
 

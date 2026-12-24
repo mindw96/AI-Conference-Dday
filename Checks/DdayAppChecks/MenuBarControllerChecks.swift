@@ -118,6 +118,15 @@ extension MenuBarController {
             controller.refreshTimer?.invalidate()
             NSStatusBar.system.removeStatusItem(controller.statusItem)
         }
+        let end = ISO8601DateFormatter().date(from: "2026-12-31T12:00:00Z")!
+        let paper = ConferenceDeadline(id: "full-paper", label: "Paper", date: "2026-12-30",
+                                       time: nil, timezone: "AoE", type: .submission, isPrimary: true)
+        let url = URL(string: "https://example.org")!
+        let icme = Conference(id: "icme-2027", name: "ICME", fullName: "ICME", year: 2027, field: [],
+                              subcategory: .cv, location: "", websiteUrl: url, sourceUrl: url,
+                              sourceCheckedAt: "2026-12-01", timezone: "AoE", deadlines: [paper])
+        check(!controller.isPastConference(icme, now: end.addingTimeInterval(-1)) &&
+              controller.isPastConference(icme, now: end), "Last date-only deadline expires at its exclusive AoE boundary")
         let menu = controller.statusItem.menu!
         controller.menuNeedsUpdate(menu)
         func command(_ key: String, code: UInt16, window: NSWindow? = nil) -> NSEvent {

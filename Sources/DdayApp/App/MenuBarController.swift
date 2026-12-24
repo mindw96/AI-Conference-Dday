@@ -235,7 +235,7 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         let next = candidates
             .compactMap { selection -> (SelectedDeadline, Date)? in
                 guard let display = try? calculator.display(for: selection.deadline, now: now),
-                      display.remainingSeconds >= 0 else {
+                      !display.isPastForMenu else {
                     return nil
                 }
 
@@ -532,7 +532,7 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
                 return false
             }
 
-            return display.remainingSeconds < 0
+            return display.isPastForMenu
         }
     }
 
@@ -1329,5 +1329,11 @@ private struct MenuText {
 
     var customLabelPlaceholder: String {
         usesKorean ? "예: Full Paper" : "e.g. Full Paper"
+    }
+}
+
+private extension DeadlineDisplay {
+    var isPastForMenu: Bool {
+        sourceDayEnd == nil ? remainingSeconds < 0 : remainingSeconds <= 0
     }
 }

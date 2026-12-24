@@ -5,17 +5,21 @@ public struct DeadlineDisplay: Equatable, Sendable {
     public let days: Int
     public let remainingSeconds: TimeInterval
     public let deadlineDate: Date
+    /// Store the source boundary separately so widgets can recompute the later midnight after travel.
+    public let sourceDayEnd: Date?
 
     public init(
         text: String,
         days: Int,
         remainingSeconds: TimeInterval,
-        deadlineDate: Date
+        deadlineDate: Date,
+        sourceDayEnd: Date? = nil
     ) {
         self.text = text
         self.days = days
         self.remainingSeconds = remainingSeconds
         self.deadlineDate = deadlineDate
+        self.sourceDayEnd = sourceDayEnd
     }
 }
 
@@ -40,10 +44,21 @@ public struct DeadlineCalculator: Sendable {
 
         let todayStart = calendar.startOfDay(for: now)
         let deadlineStart = calendar.startOfDay(for: deadlineDate)
-        let days = calendar.dateComponents([.day], from: todayStart, to: deadlineStart).day ?? 0
-        // Date-only events stay upcoming through the whole day, including the last minute.
-        let cutoff = deadline.time == nil ? calendar.dateInterval(of: .day, for: deadlineDate)?.end : nil
-        let remainingSeconds = (cutoff ?? deadlineDate).timeIntervalSince(now)
+        var days = calendar.dateComponents([.day], from: todayStart, to: deadlineStart).day ?? 0
+        let sourceDayEnd: Date?
+        switch (deadline.time, deadline.type) {
+        case (nil, .abstract), (nil, .submission), (nil, .supplementary), (nil, .cameraReady):
+            var source = Calendar(identifier: .gregorian)
+            source.timeZone = try resolvedTimeZone(deadline.timezone)
+            let sourceDate = try date(for: deadline, timezone: source.timeZone)
+            sourceDayEnd = source.dateInterval(of: .day, for: sourceDate)?.end
+        default:
+            sourceDayEnd = nil
+        }
+        let localEnd = deadline.time == nil ? calendar.dateInterval(of: .day, for: deadlineDate)?.end : nil
+        let cutoff = max(localEnd ?? deadlineDate, sourceDayEnd ?? deadlineDate)
+        let remainingSeconds = cutoff.timeIntervalSince(now)
+        if days < 0 && remainingSeconds > 0 { days = 0 }
 
         let text: String
         if deadline.time != nil && days == 0 && remainingSeconds > 0 {
@@ -60,7 +75,8 @@ public struct DeadlineCalculator: Sendable {
             text: text,
             days: days,
             remainingSeconds: remainingSeconds,
-            deadlineDate: deadlineDate
+            deadlineDate: deadlineDate,
+            sourceDayEnd: sourceDayEnd
         )
     }
 

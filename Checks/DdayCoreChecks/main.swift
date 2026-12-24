@@ -267,23 +267,49 @@ enum DdayCoreChecks {
     }
 
     private static func checkDateOnlyDisplay() throws {
-        let response = ConferenceDeadline(
-            id: "author-response", label: "Author Response Deadline", date: "2027-02-01",
-            time: nil, timezone: "AoE", type: .submission, isPrimary: false
-        )
         let calculator = DeadlineCalculator()
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = try require(TimeZone(identifier: "Asia/Seoul"))
-        let midnight = try require(ISO8601DateFormatter().date(from: "2027-02-01T00:00:00+09:00"))
-        for (offset, expected) in [(-1, "D-1"), (0, "D-Day"), (86_399, "D-Day"), (86_400, "D+1")] {
-            let display = try calculator.display(
-                for: response, now: midnight.addingTimeInterval(TimeInterval(offset)), displayTimeZone: calendar.timeZone
-            )
-            try expect(calendar.isDate(display.deadlineDate, inSameDayAs: midnight), "keep the published date in Seoul")
-            try expect(display.text == expected, "a date alone must not trigger an hour or minute countdown")
-            try expect((display.remainingSeconds > 0) == (offset < 86_400), "date-only cutoff must be next midnight")
+        let seoul = try require(TimeZone(identifier: "Asia/Seoul"))
+        let midnight = try Date("2026-12-30T00:00:00+09:00", strategy: .iso8601)
+        let end = try Date("2026-12-31T21:00:00+09:00", strategy: .iso8601)
+        func event(_ kind: DeadlineKind, day: String = "2026-12-30", zone: String = "AoE") -> ConferenceDeadline {
+            ConferenceDeadline(id: "full-paper", label: "ICME 2027", date: day, time: nil,
+                               timezone: zone, type: kind, isPrimary: true)
         }
-        try expect(response.timeStatus(korean: true) == "시각 미공개", "unknown time is not an all-day event")
+        for kind in [DeadlineKind.submission, .abstract, .supplementary, .cameraReady] {
+            for (hour, minute, days, text) in [(-1, 0, 1, "D-1"), (12, 0, 0, "D-Day"),
+                                               (24, 0, 0, "D-Day"), (33, 0, 0, "D-Day"),
+                                               (44, 59, 0, "D-Day"), (45, 0, -1, "D+1"), (48, 0, -2, "D+2")] {
+                let now = midnight.addingTimeInterval(TimeInterval(hour * 3600 + minute * 60))
+                let result = try calculator.display(for: event(kind), now: now, displayTimeZone: seoul)
+                var local = Calendar(identifier: .gregorian)
+                local.timeZone = seoul
+                try expect(local.isDate(result.deadlineDate, inSameDayAs: midnight), "Preserve ICME's announced day")
+                try expect(result.text == text && result.days == days, "Wrong ICME day at \(now)")
+                try expect(result.remainingSeconds == end.timeIntervalSince(now), "ICME AoE cutoff must be 21:00 KST")
+            }
+        }
+        try expect(event(.submission).timeStatus(korean: true) == "시각 미공개", "Do not invent a clock time")
+        for kind in [DeadlineKind.notification, .conferenceStart, .conferenceEnd] {
+            let localEnd = midnight.addingTimeInterval(86400)
+            let before = try calculator.display(for: event(kind), now: localEnd.addingTimeInterval(-1), displayTimeZone: seoul)
+            let after = try calculator.display(for: event(kind), now: localEnd, displayTimeZone: seoul)
+            try expect(before.remainingSeconds == 1 && before.text == "D-Day", "Keep local end for \(kind)")
+            try expect(after.remainingSeconds == 0 && after.text == "D+1", "Non-submission cutoff must be next midnight")
+        }
+        for zone in [TimeZone.gmt, try calculator.resolvedTimeZone("AoE"), try calculator.resolvedTimeZone("America/Los_Angeles")] {
+            let before = try calculator.display(for: event(.submission), now: end.addingTimeInterval(-1), displayTimeZone: zone)
+            let after = try calculator.display(for: event(.submission), now: end, displayTimeZone: zone)
+            try expect(before.days == 0 && before.remainingSeconds == 1 && after.days == -1 && after.remainingSeconds == 0,
+                       "Wrong AoE boundary in \(zone)")
+        }
+        let west = try calculator.resolvedTimeZone("America/Los_Angeles")
+        for (day, cutoff) in [("2027-03-14", "2027-03-15T07:00:00Z"), ("2027-11-07", "2027-11-08T08:00:00Z")] {
+            let lastSecond = try Date(cutoff, strategy: .iso8601).addingTimeInterval(-1)
+            for (source, viewer) in [("UTC", west), (west.identifier, TimeZone.gmt)] {
+                let display = try calculator.display(for: event(.abstract, day: day, zone: source), now: lastSecond, displayTimeZone: viewer)
+                try expect(display.remainingSeconds == 1 && display.days == 0, "Choose the later actual midnight across DST")
+            }
+        }
     }
 
     private static func checkLiveDeadlines() throws {

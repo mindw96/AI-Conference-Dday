@@ -425,6 +425,9 @@ private enum MobileChecks {
             let snapshots = MobileWidgetSnapshotStore(defaults: defaults)
             try expect(snapshots.load()?.hasExactTime == true && snapshots.loadSecondary()?.hasExactTime == false,
                        "A date-only deadline must stay distinct from an explicit 23:59 time")
+            try expect(snapshots.load()?.sourceDayEnd == nil &&
+                       snapshots.loadSecondary()?.sourceDayEnd == date("2030-09-21T00:00:00+09:00"),
+                       "Both widget and Watch snapshots must carry the date-only source boundary")
             let timed = model.selectedSummary.flatMap { model.calendarEventDraft(for: $0) }
             let untimed = model.secondarySummary.flatMap { model.calendarEventDraft(for: $0) }
             try expect(timed?.isAllDay == false && timed.map { $0.endDate.timeIntervalSince($0.startDate) } == 1800,

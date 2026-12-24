@@ -16,6 +16,7 @@ import dev.mindw.dday.model.DeadlineSource
 import dev.mindw.dday.model.DeadlineSummary
 import dev.mindw.dday.model.WidgetBackground
 import dev.mindw.dday.model.WidgetTextColor
+import dev.mindw.dday.model.calendarEventDraft
 import dev.mindw.dday.model.summaryFor
 import dev.mindw.dday.model.toSummary
 import dev.mindw.dday.widget.DdayWidgetProvider
@@ -283,11 +284,7 @@ class DdayViewModel(application: Application) : AndroidViewModel(application) {
             return conferencePeriodDraft(conference, strings)
         }
 
-        return CalendarEventDraft(
-            title = "${summary.title} - ${summary.deadlineLabel}",
-            startMillis = summary.display.deadlineInstant.toEpochMilli(),
-            endMillis = summary.display.deadlineInstant.plusSeconds(30 * 60).toEpochMilli(),
-            allDay = false,
+        return summary.calendarEventDraft(
             description = buildString {
                 append("${strings.localTime}: ${summary.localDateText(strings.locale)}")
                 append("\n${strings.sourceTime}: ${summary.sourceDateText}")
@@ -295,7 +292,6 @@ class DdayViewModel(application: Application) : AndroidViewModel(application) {
                     append("\n${strings.conferenceWebsiteLabel}: $it")
                 }
             },
-            url = summary.websiteUrl,
         )
     }
 

@@ -23,6 +23,7 @@ struct MobileWidgetDeadlineSnapshot: Codable, Equatable, Sendable {
     // Older snapshots use the same fallback date for a date-only and a 23:59 deadline.
     var hasExactTime: Bool?
     var phaseID: String?
+    var sourceDayEnd: Date?
 
     static let placeholder = MobileWidgetDeadlineSnapshot(
         title: "AAAI",
@@ -75,14 +76,25 @@ struct MobileWidgetDeadlineSnapshot: Codable, Equatable, Sendable {
         !sourceDateText.isEmpty && (hasExactTime ?? (publishedDay(in: calendar) == nil))
     }
 
+    func cutoff(in calendar: Calendar) -> Date? {
+        guard let sourceDayEnd, !schedulesCountdown(in: calendar) else { return nil }
+        let localEnd = calendar.dateInterval(of: .day, for: calendarDay(in: calendar))?.end
+        return max(sourceDayEnd, localEnd ?? sourceDayEnd)
+    }
+
+    func dayCount(now: Date, calendar: Calendar) -> Int {
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now),
+                                           to: calendarDay(in: calendar)).day ?? 0
+        if days < 0, let end = cutoff(in: calendar), now < end { return 0 }
+        return days
+    }
+
     func refreshed(now: Date = Date(), calendar: Calendar = .current) -> MobileWidgetDeadlineSnapshot {
         guard !sourceDateText.isEmpty else {
             return self
         }
 
-        let todayStart = calendar.startOfDay(for: now)
-        let deadlineStart = calendarDay(in: calendar)
-        let days = calendar.dateComponents([.day], from: todayStart, to: deadlineStart).day ?? 0
+        let days = dayCount(now: now, calendar: calendar)
         let remainingSeconds = deadlineDate.timeIntervalSince(now)
 
         let refreshedText: String
@@ -107,7 +119,8 @@ struct MobileWidgetDeadlineSnapshot: Codable, Equatable, Sendable {
             deadlineDate: deadlineDate,
             updatedAt: updatedAt,
             hasExactTime: hasExactTime,
-            phaseID: phaseID
+            phaseID: phaseID,
+            sourceDayEnd: sourceDayEnd
         )
     }
 
@@ -129,7 +142,8 @@ enum MobileWidgetTimelinePlanner {
         snapshot: MobileWidgetDeadlineSnapshot,
         calendar: Calendar = .current
     ) -> [Date] {
-        DeadlineTimelinePlanner.entryDates(
+        if let cutoff = snapshot.cutoff(in: calendar), cutoff > now { return [now, cutoff] }
+        return DeadlineTimelinePlanner.entryDates(
             now: now,
             deadline: snapshot.deadlineDate,
             shouldScheduleCountdown: snapshot.schedulesCountdown(in: calendar),
@@ -150,7 +164,7 @@ enum MobileWidgetTimelinePlanner {
         }
 
         // Reload requests may be delayed, so both deadlines must still end their countdowns.
-        var retained = Set(snapshots.map(\.deadlineDate)).intersection(merged)
+        var retained = Set(snapshots.map { $0.cutoff(in: calendar) ?? $0.deadlineDate }).intersection(merged)
         for date in allDates {
             guard retained.count < DeadlineTimelinePlanner.maximumEntryCount else { break }
             retained.insert(date)

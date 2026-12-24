@@ -34,7 +34,8 @@ struct WatchDeadlineProvider: AppIntentTimelineProvider {
         for configuration: DeadlineWidgetConfigurationIntent, in context: Context
     ) async -> Timeline<WatchDeadlineEntry> {
         let state = WatchDeadlineStore().load()
-        let entries = WatchDeadlineTimeline.entryDates(now: Date()).map {
+        let selected = state?.snapshot(for: configuration.selection)
+        let entries = WatchDeadlineTimeline.entryDates(now: Date(), snapshot: selected).map {
             WatchDeadlineEntry(date: $0, state: state, selection: configuration.selection)
         }
         return Timeline(entries: entries, policy: .atEnd)
