@@ -100,9 +100,10 @@ private enum MobileChecks {
         try checkBothSnapshotsSurviveCatalogFailure()
         try await checkDualSelectionRemindersAreDeduplicated()
         try await checkSnapshotTimePrecision()
+        try await checkConferenceSearch()
         try await checkConferencePeriods()
         try await checkWidgetReloads()
-        print("PASS: 26 mobile regression checks")
+        print("PASS: 27 mobile regression checks")
     }
 
     private static func expect(_ value: @autoclosure () -> Bool, _ message: String) throws {
@@ -553,6 +554,22 @@ private enum MobileChecks {
         let store = UserDeadlineStore(defaults: defaults)
         store.add(UserDeadline(id: "first", name: "First deadline", label: "Paper", date: "2030-09-20", time: "18:00", timezone: "Asia/Seoul", createdAt: date("2026-01-01T00:00:00Z")))
         store.add(UserDeadline(id: "second", name: "Second deadline", label: "Abstract", date: "2030-09-25", time: "18:00", timezone: "Asia/Seoul", createdAt: date("2026-01-02T00:00:00Z")))
+    }
+
+    private static func checkConferenceSearch() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let store = try ConferenceStore.load(from: root.appendingPathComponent("../../../data/conferences.json"))
+        guard let acl = store.conference(id: "acl-2027") else { throw CheckFailure(description: "Missing ACL") }
+        try await withModel(center: MockNotificationCenter()) { model, _ in
+            if !model.isSubcategorySelected(.ml) { model.toggleSubcategory(.ml) }
+            if model.isSubcategorySelected(.nlp) { model.toggleSubcategory(.nlp) }
+            let query = ConferenceQuery("Kyoto ACL 2027년", filter: .papers)
+            try expect(model.categories(for: query).contains(.nlp), "Search must reach unselected fields")
+            let matches = model.summaries(for: acl, matching: query)
+            try expect(matches.count == 1 && matches.first?.source == .conference(conferenceID: "acl-2027", deadlineID: "arr-submission"),
+                       "The paper list must exclude commitments and decisions")
+            try expect(!model.categories(for: ConferenceQuery()).contains(.nlp), "Clear search to restore selected fields")
+        }
     }
 
     private static func checkConferencePeriods() async throws {

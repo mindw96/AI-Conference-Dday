@@ -18,8 +18,10 @@ struct HomeScreen: View {
                             let wide = geometry.size.width >= 760 && size < .xxLarge && main != nil && second != nil
                             let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 20))
                                               : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-                            layout { featured(main, second) }
-                                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: [main?.id, second?.id])
+                            if searchText.isEmpty || model.errorMessage != nil {
+                                layout { featured(main, second) }
+                                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: [main?.id, second?.id])
+                            }
                             if model.errorMessage == nil {
                                 CalendarExport { add in
                                     UpcomingDeadlinesSection(searchText: searchText) { summary in

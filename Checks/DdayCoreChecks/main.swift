@@ -790,6 +790,10 @@ enum DdayCoreChecks {
         let papers = ConferenceQuery(filter: .papers)
         try expect(ConferenceQuery("  aCl 2027년 KYOTO NLP ARR  ", filter: .papers).deadlines(in: acl).map(\.id) == ["arr-submission"],
                    "Search across name, edition, venue, category and phase")
+        try expect(ConferenceQuery("ARR", filter: .papers).deadlines(in: icml).isEmpty,
+                   "A generic full paper is not an ARR submission")
+        try expect(ConferenceQuery("ACL-2027", filter: .papers).deadlines(in: acl) == papers.deadlines(in: acl),
+                   "Accept a hyphen between name and year")
         try expect(ConferenceQuery("2026").deadlines(in: acl).isEmpty, "Year selects the conference edition")
         try expect(!ConferenceQuery("international conference on machine learning").deadlines(in: icml).isEmpty,
                    "Search by full name")

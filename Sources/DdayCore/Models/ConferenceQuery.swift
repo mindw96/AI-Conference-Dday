@@ -9,7 +9,7 @@ public enum DeadlineFilter: String, CaseIterable, Sendable {
         case .all: korean ? "전체 일정" : "All events"
         case .papers: korean ? "논문 제출만" : "Paper submissions only"
         case .abstract: korean ? "초록·등록" : "Abstracts & registration"
-        case .fullPaper: korean ? "본문·ARR 제출" : "Full papers & ARR"
+        case .fullPaper: korean ? "본문 제출" : "Full papers"
         case .supplementary: korean ? "추가 자료" : "Supplementary material"
         case .reviews: korean ? "리뷰 공개" : "Reviews released"
         case .response: korean ? "저자 답변·토론" : "Author response & discussion"
@@ -32,9 +32,9 @@ private extension ConferenceDeadline {
         switch type {
         case .abstract: return .abstract
         case .submission:
+            if id.hasSuffix("commitment") { return .commitment }
             switch id {
             case "author-response", "rebuttal", "author-reviewer-discussion-end": return .response
-            case "commitment", "second-round-commitment": return .commitment
             default: return .fullPaper
             }
         case .notification: return id.hasSuffix("reviews-released") ? .reviews : .decision
@@ -52,7 +52,7 @@ public struct ConferenceQuery: Sendable {
 
     public init(_ text: String = "", filter: DeadlineFilter = .all) {
         self.filter = filter
-        terms = text.replacingOccurrences(of: "년", with: " ").split(whereSeparator: \.isWhitespace).map(String.init)
+        terms = text.replacingOccurrences(of: "년", with: " ").split { $0.isWhitespace || $0 == "-" }.map(String.init)
     }
 
     public func deadlines(in conference: Conference) -> [ConferenceDeadline] {

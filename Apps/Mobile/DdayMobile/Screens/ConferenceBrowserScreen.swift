@@ -30,6 +30,10 @@ struct ConferenceBrowserScreen: View {
             List {
                 Section {
                     DeadlineFilterMenu(selection: $filter, korean: model.text.korean)
+                } footer: {
+                    if query.hasText {
+                        Text(model.text.korean ? "모든 분야에서 검색합니다." : "Searching all fields.")
+                    }
                 }
                 ForEach(model.categories(for: query), id: \.rawValue) { category in
                     let items = matches.filter { $0.conference.subcategory == category }
