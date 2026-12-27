@@ -1,17 +1,79 @@
 import DdayCore
 import Foundation
 
-enum CustomDeadlineTimezone: String, CaseIterable {
-    case aoe
-    case local
+struct CustomDeadlineDraft: Identifiable {
+    let id: String
+    let createdAt: Date
+    let editing: Bool
+    var name = ""
+    var label = "Deadline"
+    var wallTime: Date
+    var hasTime = true
+    var timezone = "AoE"
+    var url = ""
+    var note = ""
 
-    var deadlineTimezoneIdentifier: String {
-        switch self {
-        case .aoe:
-            return "AoE"
-        case .local:
-            return TimeZone.current.identifier
+    // Keep picker numbers independent of the device zone, including its DST gaps.
+    private static let formatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .gmt
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return formatter
+    }()
+
+    init(now: Date = .now, localZone: TimeZone = .current) {
+        id = UUID().uuidString
+        createdAt = now
+        editing = false
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = localZone
+        var day = calendar.dateComponents([.year, .month, .day], from: now)
+        day.hour = 23
+        day.minute = 59
+        calendar.timeZone = .gmt
+        wallTime = calendar.date(from: day) ?? now
+    }
+
+    init?(editing original: UserDeadline) {
+        guard let time = Self.formatter.date(from: "\(original.date) \(original.time ?? "23:59")") else {
+            return nil
         }
+        id = original.id
+        createdAt = original.createdAt
+        editing = true
+        name = original.name
+        label = original.label
+        wallTime = time
+        hasTime = original.time != nil
+        timezone = original.timezone
+        url = original.url?.absoluteString ?? ""
+        note = original.note ?? ""
+    }
+
+    var invalidURL: Bool {
+        !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && UserDeadline.webURL(url) == nil
+    }
+
+    var value: UserDeadline {
+        let stamp = Self.formatter.string(from: wallTime)
+        let label = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        return UserDeadline(
+            id: id, name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            label: label.isEmpty ? "Deadline" : label, date: String(stamp.prefix(10)),
+            time: hasTime ? String(stamp.suffix(5)) : nil, timezone: timezone,
+            createdAt: createdAt, url: UserDeadline.webURL(url), note: note.isEmpty ? nil : note
+        )
+    }
+
+    var display: DeadlineDisplay? {
+        try? DeadlineCalculator().display(for: value.deadline)
+    }
+
+    var canSave: Bool {
+        !value.name.isEmpty && !invalidURL && display != nil
     }
 }
 
@@ -39,6 +101,7 @@ struct MobileDeadlineSummary: Identifiable {
     var hasExactTime: Bool { timeStatus == nil }
     let websiteURL: URL?
     let sourceURL: URL?
+    let userDeadline: UserDeadline?
     let source: MobileDeadlineSource
     let display: DeadlineDisplay
 
@@ -56,6 +119,7 @@ struct MobileDeadlineSummary: Identifiable {
         sourceDateText = [deadline.date, deadline.time, deadline.timezone].compactMap { $0 }.joined(separator: " ")
         websiteURL = conference.websiteUrl
         sourceURL = conference.sourceUrl
+        userDeadline = nil
         source = .conference(conferenceID: conference.id, deadlineID: deadline.id)
         self.display = display
     }
@@ -73,6 +137,7 @@ struct MobileDeadlineSummary: Identifiable {
         sourceDateText = [userDeadline.date, userDeadline.time, userDeadline.timezone].compactMap { $0 }.joined(separator: " ")
         websiteURL = nil
         sourceURL = nil
+        self.userDeadline = userDeadline
         source = .custom(id: userDeadline.id)
         self.display = display
     }

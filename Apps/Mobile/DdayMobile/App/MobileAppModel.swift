@@ -295,31 +295,22 @@ final class MobileAppModel: ObservableObject {
         secondarySource == source
     }
 
-    static func defaultCustomDeadlineDate(now: Date = .now, calendar: Calendar = .current) -> Date {
-        calendar.date(bySettingHour: 23, minute: 59, second: 0, of: now) ?? now
-    }
-
-    func addCustomDeadline(
-        name: String,
-        label: String,
-        date: Date,
-        timezone: CustomDeadlineTimezone
-    ) {
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        let deadline = UserDeadline(
-            id: UUID().uuidString,
-            name: trimmedName,
-            label: trimmedLabel.isEmpty ? "Deadline" : trimmedLabel,
-            date: Self.dateFormatter.string(from: date),
-            time: Self.timeFormatter.string(from: date),
-            timezone: timezone.deadlineTimezoneIdentifier,
-            createdAt: Date()
-        )
-
-        userDeadlineStore.add(deadline)
-        userDeadlines = userDeadlineStore.deadlines
-        select(.custom(id: deadline.id))
+    func saveCustomDeadline(_ draft: CustomDeadlineDraft) -> Bool {
+        guard draft.canSave else { return false }
+        let deadline = draft.value
+        if draft.editing {
+            guard userDeadlineStore.update(deadline) else { return false }
+            userDeadlines = userDeadlineStore.deadlines
+            lastChange = nil
+            syncWidgetSnapshot(reload: true)
+            Task { await refreshNotificationsIfNeeded() }
+        } else {
+            guard userDeadlineStore.deadline(id: deadline.id) == nil else { return false }
+            userDeadlineStore.add(deadline)
+            userDeadlines = userDeadlineStore.deadlines
+            select(.custom(id: deadline.id))
+        }
+        return true
     }
 
     func removeCustomDeadline(source: MobileDeadlineSource) {
@@ -769,20 +760,4 @@ final class MobileAppModel: ObservableObject {
 
         return [.ml]
     }
-
-    private static let dateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter
-    }()
-
-    private static let timeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "HH:mm"
-        return formatter
-    }()
 }
