@@ -1,6 +1,7 @@
 import AppKit
 import DdayCore
 import Foundation
+import ServiceManagement
 import SwiftUI
 
 private let userDeadlineConferenceID = "__user_deadline__"
@@ -287,6 +288,7 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         menu.addItem(displayModeMenu())
         menu.addItem(visualStyleMenu())
         menu.addItem(languageMenu())
+        menu.addItem(loginMenuItem())
         menu.addItem(.separator())
 
         let conferenceGroups = groupedConferences()
@@ -404,6 +406,39 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         return item
     }
 
+    private func loginMenuItem(status: SMAppService.Status = SMAppService.mainApp.status) -> NSMenuItem {
+        let item = NSMenuItem(title: text.openAtLogin, action: #selector(toggleLoginItem), keyEquivalent: "")
+        item.target = self
+        switch status {
+        case .enabled: item.state = .on
+        case .notRegistered: break
+        case .requiresApproval: item.title = text.approveLoginItem
+        case .notFound: item.action = nil
+        @unknown default: item.action = nil
+        }
+        return item
+    }
+
+    @objc private func toggleLoginItem() {
+        let service = SMAppService.mainApp
+        do {
+            switch service.status {
+            case .enabled: try service.unregister()
+            case .notRegistered: try service.register()
+            case .requiresApproval: break
+            default: return
+            }
+        } catch {
+            guard service.status == .requiresApproval else {
+                showError(message: text.loginChangeFailed + "\n" + error.localizedDescription)
+                return
+            }
+        }
+        if service.status == .requiresApproval {
+            SMAppService.openSystemSettingsLoginItems()
+        }
+    }
+
     private func userDeadlineMenu(selected: SelectedDeadline) -> NSMenuItem {
         let item = NSMenuItem(title: text.customDdays, action: nil, keyEquivalent: "")
         let submenu = NSMenu()
@@ -496,6 +531,7 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         menu.addItem(displayModeMenu())
         menu.addItem(visualStyleMenu())
         menu.addItem(languageMenu())
+        menu.addItem(loginMenuItem())
         menu.addItem(addCustomMenuItem())
         menu.addItem(.separator())
         menu.addItem(conferenceUpdateMenuItem())
@@ -1204,6 +1240,18 @@ private struct MenuText {
 
     var visualStyle: String {
         usesKorean ? "디자인" : "Visual Style"
+    }
+
+    var openAtLogin: String {
+        usesKorean ? "로그인 시 자동 실행" : "Open at Login"
+    }
+
+    var approveLoginItem: String {
+        usesKorean ? "시스템 설정에서 로그인 시 실행 허용…" : "Allow Open at Login in System Settings…"
+    }
+
+    var loginChangeFailed: String {
+        usesKorean ? "로그인 시 실행 설정을 변경하지 못했습니다." : "Could not change Open at Login."
     }
 
     var language: String {

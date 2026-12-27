@@ -31,6 +31,8 @@ extension MenuBarController {
                 check(privacyItems.count == 1 && privacyItems.first?.title == title
                       && privacyItems.first?.target === controller && privacyItems.first?.isEnabled == true,
                       "Accessible privacy policy in \(language) \(date == nil ? "empty" : "selected") menu")
+                let login = menu.items.filter { $0.title == controller.text.openAtLogin || $0.title == controller.text.approveLoginItem }
+                check(login.count == 1, "Login item available for \(language) \(date == nil ? "empty" : "selected") menu")
                 let calendarItems = menu.items.filter { $0.action == #selector(showConferenceCalendar) }
                 check(calendarItems.count == 1 && calendarItems.first?.target === controller
                       && calendarItems.first?.title == (language == .korean ? "학회 달력" : "Conference Calendar")
@@ -119,6 +121,14 @@ extension MenuBarController {
             NSStatusBar.system.removeStatusItem(controller.statusItem)
         }
         let oldTimer = controller.refreshTimer
+        let enabled = controller.loginMenuItem(status: .enabled)
+        let disabled = controller.loginMenuItem(status: .notRegistered)
+        let blocked = controller.loginMenuItem(status: .requiresApproval)
+        check(enabled.state == .on && disabled.state == .off && enabled.action == #selector(toggleLoginItem)
+              && disabled.action == enabled.action, "Open at Login reflects system registration")
+        check(blocked.state == .off && blocked.title == controller.text.approveLoginItem
+              && blocked.action == #selector(toggleLoginItem), "Login approval is actionable without claiming registration is enabled")
+        check(controller.loginMenuItem(status: .notFound).action == nil, "Unavailable login item cannot be toggled")
         let minute = Calendar.current.dateInterval(of: .minute, for: Date())!.end
         controller.startTimer(now: minute.addingTimeInterval(13.25))
         let aligned = controller.refreshTimer
