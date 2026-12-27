@@ -74,6 +74,37 @@ extension MenuBarController {
                   && draft?.label == text.defaultDeadlineLabel && draft?.date == "2028-02-29"
                   && draft?.time == nil && draft?.timezone == "AoE",
                   "Correcting input preserves the chosen civil day, name and optional time in \(language)")
+            check(fields.localPreview.stringValue == draft?.date && fields.seoulPreview.stringValue == draft?.date,
+                  "Date-only previews never invent an instant in \(language)")
+            fields.timeField.stringValue = "23:59"
+            fields.urlField.stringValue = "file:///private/local"
+            fields.validate()
+            check(!add.isEnabled && fields.errorField.stringValue == text.invalidLink, "Reject a non-web personal link")
+            fields.urlField.stringValue = " https://example.org/paper "
+            (fields.noteField.documentView as? NSTextView)?.string = "first\nsecond"
+            fields.validate()
+            check(fields.seoulPreview.stringValue.hasPrefix("2028-03-01 20:59") && !fields.localPreview.stringValue.isEmpty,
+                  "AoE preview advances into March in Seoul")
+            guard let saved = fields.validatedDeadline else { check(false, "Save link and note"); continue }
+            let editor = CustomDeadlineFields(text: text, addButton: add, current: saved)
+            check(saved.url?.absoluteString == "https://example.org/paper" && saved.note == "first\nsecond"
+                  && editor.validatedDeadline == saved, "Reopen all stored fields including multiline memo")
+            let zones = editor.timezoneField.objectValues.compactMap { $0 as? String }
+            check(zones.count == Set(zones).count && ["AoE", "UTC", "Asia/Seoul", TimeZone.current.identifier,
+                  "Europe/London", "Pacific/Auckland"].allSatisfy(zones.contains), "IANA, local and common zones are selectable")
+            editor.timezoneField.selectItem(withObjectValue: "UTC")
+            editor.comboBoxSelectionDidChange(Notification(name: NSComboBox.selectionDidChangeNotification))
+            let edited = editor.validatedDeadline
+            check(edited?.id == saved.id && edited?.createdAt == saved.createdAt && edited?.date == saved.date
+                  && edited?.time == "23:59" && edited?.timezone == "UTC"
+                  && editor.seoulPreview.stringValue.hasPrefix("2028-03-01 08:59"),
+                  "Changing zone keeps the wall clock and recomputes the instant")
+            editor.timezoneField.stringValue = "America/Los_Angeles"
+            editor.dateField.dateValue = Calendar(identifier: .gregorian)
+                .date(from: DateComponents(year: 2027, month: 3, day: 14, hour: 12))!
+            editor.timeField.stringValue = "02:30"
+            editor.validate()
+            check(!add.isEnabled && editor.validatedDeadline == nil, "Reject a time skipped by DST")
         }
         for date in ["2099-12-31", "2000-01-01"] {
             let controller = makeController(date: date)
@@ -108,8 +139,23 @@ extension MenuBarController {
                   && button?.toolTip?.contains("Second · New phase") == true
                   && button?.accessibilityLabel() == button?.toolTip,
                   "Equal D-Day values still update the status description for \(date)")
+            controller.menuNeedsUpdate(menu)
+            let edits = menu.items.first { $0.title == controller.text.customDdays }?.submenu?.items.last?.submenu?.items ?? []
+            check(edits.count == 2 && edits.first?.representedObject as? String == "custom-uuid"
+                  && edits.allSatisfy { $0.action == #selector(editCustomDday(_:)) && $0.target === controller },
+                  "All custom deadlines are editable independently of selection")
+            let edited = UserDeadline(id: "custom-uuid", name: "Revised", label: "Draft", date: date,
+                                      time: nil, timezone: "AoE", createdAt: original[0].createdAt,
+                                      url: URL(string: "https://example.org/draft"), note: "Private")
+            check(controller.userDeadlineStore.update(edited) && controller.resolvedSelection()?.deadlineID == "second",
+                  "Editing another deadline keeps the active selection")
             controller.removeSelectedCustomDday()
             check(controller.settings.selectedDeadline?.deadlineID == "custom-uuid", "Fallback after deletion for \(date)")
+            controller.menuNeedsUpdate(menu)
+            check(controller.lastSelectedWebsiteURL == edited.url && menu.items.contains { $0.title == controller.text.openCustomLink },
+                  "A selected custom deadline has its own link")
+            check(SelectedDeadline(userDeadline: edited).title(korean: false) == "Revised · Draft",
+                  "Private memo stays out of the visible status title")
             controller.undoRemoveCustomDday()
             check(controller.settings.selectedDeadline?.deadlineID == "second", "Undo reselects user deadline for \(date)")
             controller.refreshTimer?.invalidate()

@@ -312,7 +312,8 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         }
 
         menu.addItem(.separator())
-        let websiteItem = NSMenuItem(title: text.openConferenceWebsite, action: #selector(openConferenceWebsite), keyEquivalent: "")
+        let websiteTitle = selected.isUserDefined ? text.openCustomLink : text.openConferenceWebsite
+        let websiteItem = NSMenuItem(title: websiteTitle, action: #selector(openConferenceWebsite), keyEquivalent: "")
         websiteItem.target = self
         lastSelectedWebsiteURL = selected.websiteURL
         if selected.websiteURL != nil {
@@ -442,6 +443,8 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     private func userDeadlineMenu(selected: SelectedDeadline) -> NSMenuItem {
         let item = NSMenuItem(title: text.customDdays, action: nil, keyEquivalent: "")
         let submenu = NSMenu()
+        let edit = NSMenuItem(title: text.editCustomDday, action: nil, keyEquivalent: "")
+        let edits = NSMenu()
 
         for userDeadline in userDeadlineStore.deadlines {
             let deadlineItem = NSMenuItem(
@@ -456,8 +459,17 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
             )
             deadlineItem.state = selected.conferenceID == userDeadlineConferenceID && selected.deadlineID == userDeadline.id ? .on : .off
             submenu.addItem(deadlineItem)
+
+            let title = "\(userDeadline.name) · \(userDeadline.label) · \(userDeadline.date)…"
+            let editItem = NSMenuItem(title: title, action: #selector(editCustomDday(_:)), keyEquivalent: "")
+            editItem.target = self
+            editItem.representedObject = userDeadline.id
+            edits.addItem(editItem)
         }
 
+        edit.submenu = edits
+        submenu.addItem(.separator())
+        submenu.addItem(edit)
         item.submenu = submenu
         return item
     }
@@ -807,23 +819,37 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     }
 
     @objc private func addCustomDday() {
+        if let deadline = editDeadline(nil) { addAndSelect(deadline) }
+    }
+
+    @objc private func editCustomDday(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String,
+              let current = userDeadlineStore.deadline(id: id),
+              let deadline = editDeadline(current) else { return }
+        guard userDeadlineStore.update(deadline) else {
+            showError(message: text.deadlineMissing)
+            return
+        }
+        refresh()
+    }
+
+    private func editDeadline(_ current: UserDeadline?) -> UserDeadline? {
         let alert = NSAlert()
-        alert.messageText = text.addCustomDday
+        alert.messageText = current == nil ? text.addCustomDday : text.editCustomDday
         alert.informativeText = text.customDdayHelp
         alert.alertStyle = .informational
-        let add = alert.addButton(withTitle: text.add)
+        let add = alert.addButton(withTitle: current == nil ? text.add : text.save)
         alert.addButton(withTitle: text.cancel)
-        let fields = CustomDeadlineFields(text: text, addButton: add)
+        let fields = CustomDeadlineFields(text: text, addButton: add, current: current)
         alert.accessoryView = fields.view
         alert.window.initialFirstResponder = fields.nameField
 
         NSApp.activate(ignoringOtherApps: true)
         while alert.runModal() == .alertFirstButtonReturn {
             fields.validate()
-            guard let deadline = fields.validatedDeadline else { continue }
-            addAndSelect(deadline)
-            return
+            if let deadline = fields.validatedDeadline { return deadline }
         }
+        return nil
     }
 
     private func addAndSelect(_ userDeadline: UserDeadline) {
@@ -947,7 +973,7 @@ private struct SelectedDeadline {
     let conferenceName: String
     let deadline: ConferenceDeadline
     private let entry: ConferenceShortcutEntry?
-    var websiteURL: URL? { entry?.conference.websiteUrl }
+    let websiteURL: URL?
     var isUserDefined: Bool { entry == nil }
 
     func phase(korean: Bool) -> String {
@@ -964,6 +990,7 @@ private struct SelectedDeadline {
         self.conferenceName = conference.name
         self.deadline = deadline
         self.entry = ConferenceShortcutEntry(conference: conference, deadline: deadline)
+        self.websiteURL = conference.websiteUrl
     }
 
     init(userDeadline: UserDeadline) {
@@ -972,6 +999,7 @@ private struct SelectedDeadline {
         self.conferenceName = userDeadline.name
         self.deadline = userDeadline.deadline
         self.entry = nil
+        self.websiteURL = userDeadline.url.flatMap { UserDeadline.webURL($0.absoluteString) }
     }
 }
 
@@ -1060,22 +1088,30 @@ private final class MenuInfoRow: NSView {
 }
 
 @MainActor
-private final class CustomDeadlineFields: NSObject, NSTextFieldDelegate {
+private final class CustomDeadlineFields: NSObject, NSComboBoxDelegate {
     let view = NSStackView()
     let nameField = NSTextField()
     let labelField = NSTextField()
     let dateField = NSDatePicker()
     let timeField = NSTextField()
-    let timezoneField = NSTextField()
+    let timezoneField = NSComboBox()
+    let urlField = NSTextField()
+    let noteField = NSTextView.scrollableTextView()
+    let localPreview = NSTextField(labelWithString: "")
+    let seoulPreview = NSTextField(labelWithString: "")
     let errorField = NSTextField(labelWithString: "")
     private let text: MenuText
     private let addButton: NSButton
-    private let id = UUID().uuidString
+    private let id: String
+    private let createdAt: Date
+    private let dateFormatter = DateFormatter()
     private(set) var validatedDeadline: UserDeadline?
 
-    init(text: MenuText, addButton: NSButton) {
+    init(text: MenuText, addButton: NSButton, current: UserDeadline? = nil) {
         self.text = text
         self.addButton = addButton
+        id = current?.id ?? UUID().uuidString
+        createdAt = current?.createdAt ?? Date()
         super.init()
         view.orientation = .vertical
         view.spacing = 8
@@ -1087,19 +1123,44 @@ private final class CustomDeadlineFields: NSObject, NSTextFieldDelegate {
         dateField.datePickerElements = .yearMonthDay
         dateField.calendar = Calendar(identifier: .gregorian)
         dateField.timeZone = .current
-        dateField.dateValue = Date()
+        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
+        dateFormatter.timeZone = dateField.timeZone
+        dateFormatter.dateFormat = "yyyy-MM-dd"
+        dateField.dateValue = current.flatMap { dateFormatter.date(from: $0.date) } ?? Date()
         dateField.target = self
         dateField.action = #selector(validate)
         timeField.placeholderString = text.customTimePlaceholder
-        timezoneField.placeholderString = TimeZone.current.identifier
-        timezoneField.stringValue = TimeZone.current.identifier
+        let local = TimeZone.current.identifier
+        let common = [local, "AoE", "UTC", "Asia/Seoul", "Asia/Tokyo", "America/Los_Angeles", "America/New_York", "Europe/London"]
+        var seen = Set<String>()
+        timezoneField.addItems(withObjectValues: (common + TimeZone.knownTimeZoneIdentifiers).filter { seen.insert($0).inserted })
+        timezoneField.completes = true
+        timezoneField.placeholderString = "\(text.local) (\(local))"
+        timezoneField.stringValue = current?.timezone ?? local
+        urlField.placeholderString = "https://…"
+        nameField.stringValue = current?.name ?? ""
+        labelField.stringValue = current?.label ?? ""
+        timeField.stringValue = current?.time ?? ""
+        urlField.stringValue = current?.url?.absoluteString ?? ""
+        if let editor = noteField.documentView as? NSTextView {
+            editor.isRichText = false
+            editor.font = .systemFont(ofSize: NSFont.systemFontSize)
+            editor.string = current?.note ?? ""
+            editor.setAccessibilityLabel(text.note)
+        }
+        noteField.heightAnchor.constraint(equalToConstant: 48).isActive = true
+        noteField.borderType = .bezelBorder
 
-        for field in [nameField, labelField, timeField, timezoneField] { field.delegate = self }
+        for field in [nameField, labelField, timeField, timezoneField, urlField] { field.delegate = self }
         view.addArrangedSubview(Self.row(label: text.customName, field: nameField))
         view.addArrangedSubview(Self.row(label: text.customLabel, field: labelField))
         view.addArrangedSubview(Self.row(label: text.customDate, field: dateField))
         view.addArrangedSubview(Self.row(label: text.customTime, field: timeField))
         view.addArrangedSubview(Self.row(label: text.customTimezone, field: timezoneField))
+        view.addArrangedSubview(Self.row(label: text.local, field: localPreview))
+        view.addArrangedSubview(Self.row(label: text.koreanTime, field: seoulPreview))
+        view.addArrangedSubview(Self.row(label: text.link, field: urlField))
+        view.addArrangedSubview(Self.row(label: text.note, field: noteField))
         errorField.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         errorField.widthAnchor.constraint(equalToConstant: 340).isActive = true
         errorField.textColor = .secondaryLabelColor
@@ -1112,27 +1173,48 @@ private final class CustomDeadlineFields: NSObject, NSTextFieldDelegate {
         validate()
     }
 
+    func comboBoxSelectionDidChange(_ notification: Notification) {
+        if let selected = timezoneField.objectValueOfSelectedItem as? String {
+            timezoneField.stringValue = selected
+            validate()
+        }
+    }
+
     @objc func validate() {
         let name = trimmed(nameField.stringValue)
         let label = trimmed(labelField.stringValue)
         let time = trimmed(timeField.stringValue)
         let timezone = trimmed(timezoneField.stringValue)
+        let link = trimmed(urlField.stringValue)
+        let note = trimmed((noteField.documentView as? NSTextView)?.string ?? "")
         // Keep the civil date shown by the picker when the source time zone changes.
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = dateField.timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
         let draft = UserDeadline(
             id: id, name: name, label: label.isEmpty ? text.defaultDeadlineLabel : label,
-            date: formatter.string(from: dateField.dateValue),
+            date: dateFormatter.string(from: dateField.dateValue),
             time: time.isEmpty ? nil : time,
             timezone: timezone.isEmpty ? TimeZone.current.identifier : timezone,
-            createdAt: Date()
+            createdAt: createdAt, url: UserDeadline.webURL(link), note: note.isEmpty ? nil : note
         )
         let message: String?
+        localPreview.stringValue = "—"
+        seoulPreview.stringValue = "—"
         do {
-            _ = try DeadlineCalculator().date(for: draft.deadline)
-            message = name.isEmpty ? text.missingName : nil
+            let instant = try DeadlineCalculator().date(for: draft.deadline)
+            if draft.time == nil {
+                localPreview.stringValue = draft.date
+                seoulPreview.stringValue = draft.date
+            } else {
+                let display = DateFormatter()
+                display.locale = dateFormatter.locale
+                display.dateFormat = "yyyy-MM-dd HH:mm z"
+                display.timeZone = .current
+                localPreview.stringValue = display.string(from: instant)
+                display.timeZone = TimeZone(identifier: "Asia/Seoul")
+                seoulPreview.stringValue = display.string(from: instant)
+            }
+            if name.isEmpty { message = text.missingName }
+            else if !link.isEmpty && draft.url == nil { message = text.invalidLink }
+            else { message = nil }
         } catch DeadlineCalculationError.invalidTimeZone {
             message = text.invalidTimezone
         } catch DeadlineCalculationError.invalidTime {
@@ -1145,7 +1227,7 @@ private final class CustomDeadlineFields: NSObject, NSTextFieldDelegate {
         errorField.stringValue = message ?? ""
     }
 
-    private static func row(label: String, field: NSControl) -> NSView {
+    private static func row(label: String, field: NSView) -> NSView {
         let row = NSStackView()
         row.orientation = .horizontal
         row.spacing = 8
@@ -1322,6 +1404,20 @@ private struct MenuText {
         usesKorean ? "사용자 D-Day 추가..." : "Add Custom D-Day..."
     }
 
+    var editCustomDday: String { usesKorean ? "사용자 D-Day 편집" : "Edit Custom D-Day" }
+    var save: String { usesKorean ? "저장" : "Save" }
+    var openCustomLink: String { usesKorean ? "일정 링크 열기" : "Open Deadline Link" }
+    var link: String { usesKorean ? "관련 링크" : "Link" }
+    var note: String { usesKorean ? "메모" : "Note" }
+    var koreanTime: String { usesKorean ? "한국 시간" : "Korea (KST)" }
+    var deadlineMissing: String {
+        usesKorean ? "편집 중이던 일정을 찾을 수 없습니다." : "The deadline you were editing could not be found."
+    }
+
+    var invalidLink: String {
+        usesKorean ? "http 또는 https 주소를 입력해 주세요." : "Enter a valid HTTP or HTTPS link."
+    }
+
     var customDdays: String {
         usesKorean ? "사용자 D-Day" : "Custom D-Days"
     }
@@ -1336,8 +1432,8 @@ private struct MenuText {
 
     var customDdayHelp: String {
         usesKorean
-            ? "추가한 일정을 메뉴 막대에 표시합니다. 시각을 비워 두면 날짜만 추적합니다."
-            : "Show the new deadline in the menu bar. Leave the time blank to track just the date."
+            ? "선택한 시간대의 시각을 입력하세요. 시각을 비워 두면 날짜만 추적합니다."
+            : "Enter the time in the selected time zone. Leave it blank to track just the date."
     }
 
     var add: String {
