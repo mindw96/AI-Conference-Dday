@@ -13,23 +13,22 @@ import dev.mindw.dday.MainActivity
 import dev.mindw.dday.R
 import dev.mindw.dday.data.ConferenceRepository
 import dev.mindw.dday.data.DdayPreferenceKeys
+import dev.mindw.dday.data.decodeCustomDeadlines
 import dev.mindw.dday.model.AppLanguage
-import dev.mindw.dday.model.CustomDeadline
 import dev.mindw.dday.model.DeadlineSummary
 import dev.mindw.dday.model.WidgetBackground
 import dev.mindw.dday.model.WidgetTextColor
 import dev.mindw.dday.model.summaryFor
 import dev.mindw.dday.model.toSummary
 import dev.mindw.dday.ui.AppStrings
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.util.TimeZone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import java.time.Instant
-import java.time.ZonedDateTime
-import java.util.TimeZone
 
 internal fun nextWidgetMidnight(now: ZonedDateTime): Instant =
     now.toLocalDate().plusDays(1).atStartOfDay(now.zone).toInstant()
@@ -252,36 +251,12 @@ private class WidgetSnapshotLoader(context: Context) {
                 val customId =
                     preferences.getString(DdayPreferenceKeys.CUSTOM_ID, null)
                         ?: return null
-                loadCustomDeadlines()
+                decodeCustomDeadlines(preferences.getString(DdayPreferenceKeys.CUSTOM_DEADLINES, null))
                     .firstOrNull { it.id == customId }
                     ?.toSummary(now)
             }
 
             else -> null
         }
-    }
-
-    private fun loadCustomDeadlines(): List<CustomDeadline> {
-        val text =
-            preferences.getString(DdayPreferenceKeys.CUSTOM_DEADLINES, null)
-                ?: return emptyList()
-        return runCatching {
-            val json = JSONArray(text)
-            buildList(json.length()) {
-                for (index in 0 until json.length()) {
-                    val item = json.getJSONObject(index)
-                    add(
-                        CustomDeadline(
-                            id = item.getString("id"),
-                            name = item.getString("name"),
-                            label = item.getString("label"),
-                            date = item.getString("date"),
-                            time = item.getString("time"),
-                            timezone = item.getString("timezone"),
-                        ),
-                    )
-                }
-            }
-        }.getOrDefault(emptyList())
     }
 }

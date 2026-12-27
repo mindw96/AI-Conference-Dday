@@ -1,7 +1,8 @@
 package dev.mindw.dday.model
 
-import java.time.Duration
+import java.net.URI
 import java.time.DateTimeException
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -70,8 +71,10 @@ data class CustomDeadline(
     val name: String,
     val label: String,
     val date: String,
-    val time: String,
+    val time: String?,
     val timezone: String,
+    val url: String? = null,
+    val note: String? = null,
 )
 
 sealed interface DeadlineSource {
@@ -272,23 +275,30 @@ fun Conference.summaryFor(
     )
 }
 
+internal fun isWebLink(value: String): Boolean = runCatching {
+    val uri = URI(value)
+    (uri.scheme.equals("https", true) || uri.scheme.equals("http", true)) &&
+        !uri.host.isNullOrBlank() && uri.userInfo == null && uri.port in -1..65535
+}.getOrDefault(false)
+
+// Reject a skipped spring-forward wall time instead of silently moving it forward.
+internal fun CustomDeadline.validDateAndTime(): Boolean = try {
+    val localDate = LocalDate.parse(date)
+    val zone = DeadlineCalculator.resolveZone(timezone)
+    time == null || zone.rules.getValidOffsets(localDate.atTime(LocalTime.parse(time))).isNotEmpty()
+} catch (_: DateTimeException) {
+    false
+}
+
 fun CustomDeadline.toSummary(now: Instant = Instant.now()): DeadlineSummary? {
-    val deadline = ConferenceDeadline(
-        id = "deadline",
-        label = label,
-        date = date,
-        time = time,
-        timezone = timezone,
-        type = DeadlineKind.Submission,
-        isPrimary = true,
-    )
+    val deadline = ConferenceDeadline("deadline", label, date, time, timezone, DeadlineKind.Submission, true)
     val display = DeadlineCalculator.display(deadline, now) ?: return null
     return DeadlineSummary(
         id = "custom-$id",
         title = name,
         subtitle = label,
         deadlineLabel = label,
-        sourceDateText = "$date $time $timezone",
+        sourceDateText = listOfNotNull(date, time, timezone).joinToString(" "),
         websiteUrl = null,
         sourceUrl = null,
         source = DeadlineSource.CustomSource(id),

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -35,8 +36,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -76,15 +78,21 @@ import dev.mindw.dday.model.AppLanguage
 import dev.mindw.dday.model.CalendarEventDraft
 import dev.mindw.dday.model.Conference
 import dev.mindw.dday.model.ConferenceSubcategory
+import dev.mindw.dday.model.CustomDeadline
 import dev.mindw.dday.model.DeadlineKind
 import dev.mindw.dday.model.DeadlineSource
 import dev.mindw.dday.model.DeadlineSummary
 import dev.mindw.dday.model.WidgetBackground
 import dev.mindw.dday.model.WidgetTextColor
-import kotlinx.coroutines.launch
-import java.net.URI
+import dev.mindw.dday.model.isWebLink
+import dev.mindw.dday.model.toSummary
+import dev.mindw.dday.model.validDateAndTime
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+import kotlinx.coroutines.launch
 
 private enum class AppTab(
     @param:DrawableRes val icon: Int,
@@ -259,7 +267,7 @@ private fun HomeScreen(
 
         if (!state.isLoading && state.errorMessage == null) {
             val groups = buildList {
-                val custom = viewModel.customSummaries()
+                val custom = viewModel.customSummaries().map { it.second }
                     .filter { it.display.remainingSeconds > 0 }
                 if (custom.isNotEmpty()) {
                     add(DeadlineGroup("custom", strings.custom, custom))
@@ -739,7 +747,8 @@ private fun CustomScreen(
     viewModel: DdayViewModel,
     strings: AppStrings,
 ) {
-    var showAddSheet by rememberSaveable { mutableStateOf(false) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val summaries = viewModel.customSummaries()
 
     LazyColumn(
@@ -751,7 +760,7 @@ private fun CustomScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PageTitle(strings.custom, Modifier.weight(1f))
                 FilledIconButton(
-                    onClick = { showAddSheet = true },
+                    onClick = { editingId = UUID.randomUUID().toString() },
                     shape = CircleShape,
                 ) {
                     Icon(
@@ -770,7 +779,7 @@ private fun CustomScreen(
                 )
             }
         } else {
-            items(summaries, key = { it.id }) { summary ->
+            items(summaries, key = { it.first.id }) { (deadline, summary) ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(8.dp),
@@ -806,8 +815,19 @@ private fun CustomScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { viewModel.select(summary.source) }) {
+                        if (deadline.time == null) {
+                            Text(strings.dateOnly, style = MaterialTheme.typography.bodySmall)
+                        }
+                        deadline.note?.let {
+                            Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                        deadline.url?.let { url ->
+                            TextButton(onClick = { openWebUrl(context, url) }) {
+                                Text(url, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(modifier = Modifier.weight(1f), onClick = { viewModel.select(summary.source) }) {
                                 Text(
                                     if (viewModel.isSelected(summary.source)) {
                                         strings.selected
@@ -816,12 +836,10 @@ private fun CustomScreen(
                                     },
                                 )
                             }
-                            TextButton(
-                                onClick = {
-                                    val source = summary.source as? DeadlineSource.CustomSource
-                                    source?.let { viewModel.removeCustomDeadline(it.id) }
-                                },
-                            ) {
+                            TextButton(onClick = { editingId = deadline.id }) {
+                                Text(strings.edit)
+                            }
+                            TextButton(onClick = { viewModel.removeCustomDeadline(deadline.id) }) {
                                 Text(strings.delete, color = MaterialTheme.colorScheme.error)
                             }
                         }
@@ -831,33 +849,61 @@ private fun CustomScreen(
         }
     }
 
-    if (showAddSheet) {
-        AddCustomDeadlineSheet(
+    editingId?.let { id ->
+        CustomDeadlineSheet(
+            id = id,
+            original = state.customDeadlines.firstOrNull { it.id == id },
             strings = strings,
-            onSave = { name, label, date, time, useAoe ->
-                viewModel.addCustomDeadline(name, label, date, time, useAoe)
-                showAddSheet = false
+            onSave = {
+                viewModel.saveCustomDeadline(it)
+                editingId = null
             },
-            onDismiss = { showAddSheet = false },
+            onDismiss = { editingId = null },
         )
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddCustomDeadlineSheet(
+private fun CustomDeadlineSheet(
+    id: String,
+    original: CustomDeadline?,
     strings: AppStrings,
-    onSave: (String, String, LocalDate, LocalTime, Boolean) -> Unit,
+    onSave: (CustomDeadline) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var name by rememberSaveable { mutableStateOf("") }
-    var label by rememberSaveable { mutableStateOf("Deadline") }
-    var dateText by rememberSaveable { mutableStateOf(LocalDate.now().plusDays(1).toString()) }
-    var timeText by rememberSaveable { mutableStateOf("23:59") }
-    var useAoe by rememberSaveable { mutableStateOf(true) }
+    var name by rememberSaveable { mutableStateOf(original?.name.orEmpty()) }
+    var label by rememberSaveable { mutableStateOf(original?.label ?: "Deadline") }
+    var dateText by rememberSaveable { mutableStateOf(original?.date ?: LocalDate.now().plusDays(1).toString()) }
+    var timeText by rememberSaveable { mutableStateOf(original?.time ?: "23:59") }
+    var hasTime by rememberSaveable { mutableStateOf(original == null || original.time != null) }
+    var zone by rememberSaveable { mutableStateOf(original?.timezone ?: "AoE") }
+    var choosingZone by rememberSaveable { mutableStateOf(false) }
+    var link by rememberSaveable { mutableStateOf(original?.url.orEmpty()) }
+    var note by rememberSaveable { mutableStateOf(original?.note.orEmpty()) }
+    val draft = CustomDeadline(
+        id = id, name = name.trim(), label = label.trim().ifEmpty { "Deadline" },
+        date = dateText, time = timeText.takeIf { hasTime }, timezone = zone,
+        url = link.trim().ifEmpty { null }, note = note.trim().ifEmpty { null },
+    )
+    val validTime = draft.validDateAndTime()
+    val validLink = draft.url == null || isWebLink(draft.url)
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        if (choosingZone) {
+            TimeZoneDialog(
+                strings, zone,
+                onSelect = {
+                    zone = it
+                    choosingZone = false
+                },
+                onDismiss = { choosingZone = false },
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -866,8 +912,8 @@ private fun AddCustomDeadlineSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
-                strings.addCustom,
-                fontSize = 30.sp,
+                if (original == null) strings.addCustom else strings.editCustom,
+                style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
             )
             OutlinedTextField(
@@ -884,6 +930,10 @@ private fun AddCustomDeadlineSheet(
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(strings.setTime, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                Switch(checked = hasTime, onCheckedChange = { hasTime = it })
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
                     modifier = Modifier.weight(1f),
@@ -902,7 +952,7 @@ private fun AddCustomDeadlineSheet(
                 ) {
                     Text("${strings.date}: $dateText")
                 }
-                OutlinedButton(
+                if (hasTime) OutlinedButton(
                     modifier = Modifier.weight(1f),
                     onClick = {
                         val time = LocalTime.parse(timeText)
@@ -920,41 +970,89 @@ private fun AddCustomDeadlineSheet(
                     Text("${strings.time}: $timeText")
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(strings.timezone, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        if (useAoe) "AoE" else strings.localTimezone,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(checked = useAoe, onCheckedChange = { useAoe = it })
+            OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { choosingZone = true }) {
+                Text("${strings.timezone} · $zone")
             }
+            if (!validTime) {
+                Text(strings.invalidTime, color = MaterialTheme.colorScheme.error)
+            } else if (hasTime) {
+                draft.toSummary()?.display?.deadlineInstant?.let { instant ->
+                    val format = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z", strings.locale)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("${strings.koreaTime} · ${format.withZone(ZoneId.of("Asia/Seoul")).format(instant)}")
+                        Text("${strings.localTime} · ${format.withZone(ZoneId.systemDefault()).format(instant)}")
+                    }
+                }
+            } else {
+                Text("${strings.dateOnly} · $dateText")
+            }
+            OutlinedTextField(
+                value = link,
+                onValueChange = { link = it },
+                label = { Text(strings.optionalLink) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                isError = !validLink,
+                supportingText = if (!validLink) { { Text(strings.invalidLink) } } else null,
+            )
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it },
+                label = { Text(strings.optionalNote) },
+                modifier = Modifier.fillMaxWidth(),
+                maxLines = 5,
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
             ) {
                 TextButton(onClick = onDismiss) { Text(strings.cancel) }
                 Button(
-                    enabled = name.isNotBlank(),
-                    onClick = {
-                        onSave(
-                            name,
-                            label,
-                            LocalDate.parse(dateText),
-                            LocalTime.parse(timeText),
-                            useAoe,
-                        )
-                    },
+                    enabled = draft.name.isNotBlank() && validTime && validLink,
+                    onClick = { onSave(draft) },
                 ) {
                     Text(strings.save)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun TimeZoneDialog(
+    strings: AppStrings,
+    selected: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val local = ZoneId.systemDefault().id
+    val zones = remember(local) {
+        (listOf("AoE", local, "UTC", "Asia/Seoul", "Asia/Tokyo", "America/Los_Angeles", "America/New_York", "Europe/London") +
+            ZoneId.getAvailableZoneIds().sorted()).distinct()
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(strings.timezone) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it },
+                    label = { Text(strings.zoneSearch) }, singleLine = true,
+                )
+                LazyColumn(Modifier.heightIn(max = 350.dp)) {
+                    items(zones.filter { it.contains(query.trim().replace(' ', '_'), ignoreCase = true) }) { zone ->
+                        val title = if (zone == local) "${strings.localTimezone} · $zone" else zone
+                        Text(
+                            if (selected == zone) "✓ $title" else title,
+                            modifier = Modifier.fillMaxWidth().clickable { onSelect(zone) }.padding(vertical = 16.dp),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(strings.cancel) } },
+    )
 }
 
 @Composable
@@ -1267,14 +1365,9 @@ private fun openCalendar(context: Context, draft: CalendarEventDraft): Boolean {
 }
 
 private fun openWebUrl(context: Context, rawUrl: String): Boolean {
-    val safe = runCatching {
-        val uri = URI(rawUrl)
-        require(uri.scheme == "https" || uri.scheme == "http")
-        uri
-    }.getOrNull() ?: return false
-
+    if (!isWebLink(rawUrl)) return false
     return try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safe.toString())))
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl)))
         true
     } catch (_: ActivityNotFoundException) {
         false
