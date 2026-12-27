@@ -82,8 +82,6 @@ class DdayViewModel(application: Application) : AndroidViewModel(application) {
                 preferences.getString(DdayPreferenceKeys.CUSTOM_DEADLINES, null),
             ),
             selectedCategories = loadSelectedCategories(),
-            lastUpdate = preferences.getLong(DdayPreferenceKeys.LAST_UPDATE, 0L)
-                .takeIf { it > 0 }?.let(Instant::ofEpochMilli),
             selectedSource = loadSelectedSource(),
             language = AppLanguage.fromRawValue(
                 preferences.getString(DdayPreferenceKeys.LANGUAGE, null),
@@ -229,8 +227,7 @@ class DdayViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(isUpdating = true, updateStatus = UpdateStatus.Idle) }
             try {
                 val conferences = repository.refresh()
-                val refreshed = Instant.now()
-                preferences.edit().putLong(DdayPreferenceKeys.LAST_UPDATE, refreshed.toEpochMilli()).apply()
+                val refreshed = repository.lastUpdate()
                 _state.update {
                     it.copy(
                         conferences = conferences,
@@ -299,9 +296,11 @@ class DdayViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val conferences = repository.load()
+                val lastUpdate = repository.lastUpdate()
                 _state.update {
                     it.copy(
                         conferences = conferences,
+                        lastUpdate = lastUpdate,
                         isLoading = false,
                         errorMessage = null,
                     )

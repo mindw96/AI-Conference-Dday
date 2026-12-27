@@ -2,7 +2,6 @@ package dev.mindw.dday.data
 
 internal object DdayPreferenceKeys {
     const val FILE_NAME = "dday_android"
-    const val LAST_UPDATE = "last_successful_catalog_update"
     const val LANGUAGE = "language"
     const val CATEGORIES = "selected_categories"
     const val SOURCE_KIND = "selected_source_kind"
