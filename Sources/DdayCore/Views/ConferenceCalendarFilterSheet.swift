@@ -36,18 +36,20 @@ struct ConferenceCalendarFilterSheet: View {
     let conferences: [Conference]
     let korean: Bool
     @Binding var filter: ConferenceCalendarFilter
+    let phase: DeadlineFilter
+    let selectDate: (Date) -> Void
+    @Environment(\.timeZone) private var timeZone
 
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @FocusState private var searchFocused: Bool
 
-    private var results: [String] {
-        let search = ConferenceQuery(query)
-        return Set(conferences.filter { !search.deadlines(in: $0).isEmpty }.map(\.name))
-            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-    }
-
     var body: some View {
+        let search = ConferenceQuery(query, filter: phase)
+        let matches = conferences.flatMap { conference in
+            search.deadlines(in: conference).map { ConferenceShortcutEntry(conference: conference, deadline: $0) }
+        }
+        let results = Set(matches.map(\.conference.name)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(korean ? "학회 필터" : "Conference filter")
@@ -82,12 +84,44 @@ struct ConferenceCalendarFilterSheet: View {
                     choice(name, selected: isSelected(name)) { filter = filter.toggling(name) }
                         .accessibilityIdentifier("calendar.filter.series." + name)
                 }
+                if search.hasText && !matches.isEmpty {
+                    Section(korean ? "일정으로 이동" : "Go to event") {
+                        ForEach(matches) { entry in
+                            eventButton(entry)
+                        }
+                    }
+                }
             }
             .listStyle(.plain)
         }
 #if os(macOS)
         .frame(minWidth: 320, idealWidth: 380, minHeight: 320, idealHeight: 440)
 #endif
+    }
+
+    @ViewBuilder private func eventButton(_ entry: ConferenceShortcutEntry) -> some View {
+        let conference = entry.conference
+        if let date = try? DeadlineCalculator().calendarDate(for: entry.deadline, timeZone: timeZone) {
+            let hidden = filter != .all && !isSelected(conference.name)
+            Button {
+                if hidden { filter = filter.toggling(conference.name) }
+                selectDate(date)
+                dismiss()
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(conference.name) \(String(conference.year)) · \(entry.phase(korean: korean))")
+                    Text("\(date.formatted(date: .abbreviated, time: .omitted)) · \(conference.location)")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if hidden {
+                        Text(korean ? "선택한 학회에 추가 후 이동" : "Add to selected conferences and go")
+                            .font(.caption).foregroundStyle(Color.accentColor)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     private func isSelected(_ name: String) -> Bool {

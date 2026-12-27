@@ -79,7 +79,8 @@ public struct ConferenceCalendarView: View {
         }
         .disabled(showingFilter)
         .sheet(isPresented: $showingFilter, onDismiss: { gridFocused = true }) {
-            ConferenceCalendarFilterSheet(conferences: conferences, korean: korean, filter: $filter)
+            ConferenceCalendarFilterSheet(conferences: conferences, korean: korean, filter: $filter,
+                                          phase: phase, selectDate: select)
         }
         .onAppear(perform: rebuildIndex)
         .onCalendarChange(of: isEnabled) {
