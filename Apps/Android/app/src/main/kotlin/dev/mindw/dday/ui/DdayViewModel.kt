@@ -45,6 +45,9 @@ data class DdayUiState(
     val widgetBackground: WidgetBackground = WidgetBackground.System,
     val widgetTextColor: WidgetTextColor = WidgetTextColor.Auto,
     val now: Instant = Instant.now(),
+    val search: String = "",
+    val filter: DeadlineFilter = DeadlineFilter.All,
+    val lastUpdate: Instant? = null,
     val isLoading: Boolean = true,
     val errorMessage: String? = null,
     val isUpdating: Boolean = false,
@@ -79,6 +82,8 @@ class DdayViewModel(application: Application) : AndroidViewModel(application) {
                 preferences.getString(DdayPreferenceKeys.CUSTOM_DEADLINES, null),
             ),
             selectedCategories = loadSelectedCategories(),
+            lastUpdate = preferences.getLong(DdayPreferenceKeys.LAST_UPDATE, 0L)
+                .takeIf { it > 0 }?.let(Instant::ofEpochMilli),
             selectedSource = loadSelectedSource(),
             language = AppLanguage.fromRawValue(
                 preferences.getString(DdayPreferenceKeys.LANGUAGE, null),
@@ -112,37 +117,18 @@ class DdayViewModel(application: Application) : AndroidViewModel(application) {
             .mapNotNull { deadline -> deadline.toSummary(state.value.now)?.let { deadline to it } }
             .sortedBy { it.second.display.deadlineInstant }
 
-    fun upcomingSummaries(category: ConferenceSubcategory): List<DeadlineSummary> =
-        state.value.conferences
-            .asSequence()
-            .filter { it.subcategory == category }
-            .flatMap { conference ->
-                conference.deadlines
-                    .mapNotNull { conference.summaryFor(it, state.value.now) }
-                    .asSequence()
-            }
+    fun setSearch(query: String) {
+        _state.update { it.copy(search = query) }
+    }
+
+    fun setFilter(filter: DeadlineFilter) {
+        _state.update { it.copy(filter = filter) }
+    }
+
+    fun upcomingSummaries(conferences: List<Conference>): List<DeadlineSummary> =
+        conferences.flatMap(::summaries)
             .filter { it.display.remainingSeconds > 0 }
             .sortedBy { it.display.deadlineInstant }
-            .toList()
-
-    fun activeConferences(category: ConferenceSubcategory): List<Conference> =
-        state.value.conferences
-            .filter { it.subcategory == category }
-            .filter { conference ->
-                conference.deadlines.any { deadline ->
-                    conference.summaryFor(deadline, state.value.now)
-                        ?.display
-                        ?.remainingSeconds
-                        ?.let { it > 0 } == true
-                }
-            }
-
-    fun pastConferences(category: ConferenceSubcategory): List<Conference> =
-        activeConferences(category).mapTo(mutableSetOf()) { it.id }.let { activeIds ->
-            state.value.conferences
-                .filter { it.subcategory == category }
-                .filterNot { it.id in activeIds }
-        }
 
     fun summaries(conference: Conference): List<DeadlineSummary> =
         conference.deadlines
@@ -243,11 +229,14 @@ class DdayViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(isUpdating = true, updateStatus = UpdateStatus.Idle) }
             try {
                 val conferences = repository.refresh()
+                val refreshed = Instant.now()
+                preferences.edit().putLong(DdayPreferenceKeys.LAST_UPDATE, refreshed.toEpochMilli()).apply()
                 _state.update {
                     it.copy(
                         conferences = conferences,
                         isUpdating = false,
                         updateStatus = UpdateStatus.Success,
+                        lastUpdate = refreshed,
                         errorMessage = null,
                     )
                 }

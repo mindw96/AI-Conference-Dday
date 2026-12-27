@@ -28,6 +28,11 @@ class AppStrings(language: AppLanguage) {
         "Set a deadline as your main D-Day from a conference detail to show it on Home."
     }
     val noUpcoming = if (korean) "다가오는 마감이 없습니다" else "No upcoming deadlines"
+    val search = if (korean) "전체 분야에서 학회·일정 검색" else "Search conferences and dates"
+    val clearSearch = if (korean) "지우기" else "Clear"
+    val checkedAt = if (korean) "출처 확인일" else "Source checked"
+    val lastUpdate = if (korean) "마지막 목록 업데이트" else "Last catalog update"
+    val notUpdated = if (korean) "아직 없음" else "Not yet"
     val categories = if (korean) "카테고리" else "Categories"
     val selectedCategories = if (korean) "선택한 카테고리" else "Selected Categories"
     val deadlines = if (korean) "마감일" else "Deadlines"

@@ -27,7 +27,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -91,6 +93,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.UUID
 import kotlinx.coroutines.launch
 
@@ -218,6 +221,36 @@ fun DdayApp(viewModel: DdayViewModel = viewModel()) {
 }
 
 @Composable
+private fun ConferenceFilters(state: DdayUiState, viewModel: DdayViewModel, strings: AppStrings) {
+    Column {
+        OutlinedTextField(
+            value = state.search,
+            onValueChange = viewModel::setSearch,
+            label = { Text(strings.search) },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            trailingIcon = {
+                if (state.search.isNotEmpty()) {
+                    TextButton(onClick = { viewModel.setSearch("") }) { Text(strings.clearSearch) }
+                }
+            },
+        )
+        LazyRow(
+            state = rememberLazyListState(initialFirstVisibleItemIndex = state.filter.ordinal),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(DeadlineFilter.entries) { filter ->
+                FilterChip(
+                    selected = state.filter == filter,
+                    onClick = { viewModel.setFilter(if (state.filter == filter) DeadlineFilter.All else filter) },
+                    label = { Text(if (strings.korean) filter.ko else filter.en) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun HomeScreen(
     state: DdayUiState,
     viewModel: DdayViewModel,
@@ -267,24 +300,16 @@ private fun HomeScreen(
 
         if (!state.isLoading && state.errorMessage == null) {
             val groups = buildList {
-                val custom = viewModel.customSummaries().map { it.second }
-                    .filter { it.display.remainingSeconds > 0 }
-                if (custom.isNotEmpty()) {
-                    add(DeadlineGroup("custom", strings.custom, custom))
+                if (state.search.isBlank() && state.filter == DeadlineFilter.All) {
+                    val custom = viewModel.customSummaries().map { it.second }
+                        .filter { it.display.remainingSeconds > 0 }
+                    if (custom.isNotEmpty()) add(DeadlineGroup("custom", strings.custom, custom))
                 }
-
+                val conferences = state.filteredConferences().groupBy { it.subcategory }
                 ConferenceSubcategory.entries.forEach { category ->
-                    if (category in state.selectedCategories) {
-                        val summaries = viewModel.upcomingSummaries(category)
-                        if (summaries.isNotEmpty()) {
-                            add(
-                                DeadlineGroup(
-                                    category.rawValue,
-                                    strings.categoryTitle(category),
-                                    summaries,
-                                ),
-                            )
-                        }
+                    val summaries = viewModel.upcomingSummaries(conferences[category].orEmpty())
+                    if (summaries.isNotEmpty()) {
+                        add(DeadlineGroup(category.rawValue, strings.categoryTitle(category), summaries))
                     }
                 }
             }
@@ -297,6 +322,7 @@ private fun HomeScreen(
                 )
             }
 
+            item { ConferenceFilters(state, viewModel, strings) }
             if (groups.isEmpty()) {
                 item { EmptyStateCard(strings.noUpcoming) }
             } else {
@@ -494,8 +520,9 @@ private fun ConferencesScreen(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        item { PageTitle(strings.categories) }
-        item {
+        item { PageTitle(strings.conferences) }
+        item { ConferenceFilters(state, viewModel, strings) }
+        if (state.search.isBlank()) item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(8.dp),
@@ -535,36 +562,24 @@ private fun ConferencesScreen(
             }
         }
 
+        val groups = state.filteredConferences().groupBy { it.subcategory }
+        if (groups.isEmpty() && !state.isLoading) item { EmptyStateCard(strings.noConferences) }
         ConferenceSubcategory.entries.forEach { category ->
-            if (category in state.selectedCategories) {
-                val active = viewModel.activeConferences(category)
-                if (active.isNotEmpty()) {
-                    item {
-                        SectionTitle(strings.categoryTitle(category))
-                    }
-                    items(active, key = { it.id }) { conference ->
-                        ConferenceRow(
-                            conference = conference,
-                            summary = viewModel.conferenceSummary(conference),
-                            onClick = { selectedConference = conference },
-                        )
-                    }
+            val (active, past) = groups[category].orEmpty()
+                .map { it to viewModel.conferenceSummary(it) }
+                .partition { (it.second?.display?.remainingSeconds ?: 0) > 0 }
+            for ((rows, isPast) in listOf(active to false, past to true)) {
+                if (rows.isEmpty()) continue
+                item {
+                    val title = strings.categoryTitle(category)
+                    SectionTitle(if (isPast) "$title · ${strings.pastConferences}" else title)
                 }
-
-                val past = viewModel.pastConferences(category)
-                if (past.isNotEmpty()) {
-                    item {
-                        SectionTitle(
-                            "${strings.categoryTitle(category)} · ${strings.pastConferences}",
-                        )
-                    }
-                    items(past, key = { "past-${it.id}" }) { conference ->
-                        ConferenceRow(
-                            conference = conference,
-                            summary = viewModel.conferenceSummary(conference),
-                            onClick = { selectedConference = conference },
-                        )
-                    }
+                items(rows, key = { it.first.id }) { (conference, summary) ->
+                    ConferenceRow(
+                        conference = conference,
+                        summary = summary,
+                        onClick = { selectedConference = conference },
+                    )
                 }
             }
         }
@@ -605,7 +620,7 @@ private fun ConferenceRow(
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Text(
-                    text = conference.name,
+                    text = "${conference.name} ${conference.year}",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -662,6 +677,11 @@ private fun ConferenceDetailSheet(
                     )
                     Text(
                         text = "${conference.location} · ${conference.year}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "${strings.checkedAt} · ${conference.sourceCheckedAt}",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     summaries.firstOrNull {
@@ -1124,6 +1144,15 @@ private fun SettingsScreen(
             }
         }
 
+        item {
+            val date = state.lastUpdate?.atZone(ZoneId.systemDefault())
+                ?.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withLocale(strings.locale))
+            Text(
+                "${strings.lastUpdate} · ${date ?: strings.notUpdated}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         when (val status = state.updateStatus) {
             UpdateStatus.Idle -> Unit
             UpdateStatus.Success -> item {
