@@ -15,6 +15,7 @@ enum DdayCoreChecks {
         try checkDateOnlyDisplay()
         try checkInvalidDeadlineTimezoneIsRejected()
         try checkInvalidStoredUserDeadlineTimezoneIsMigrated()
+        try checkUserDeadlineEditing()
         try checkMenuBarGlassAppearancePersists()
         try checkAoEMapsToUTCMinusTwelve()
         try checkAoEDeadlineUsesLocalDisplayTimezone()
@@ -445,6 +446,29 @@ enum DdayCoreChecks {
             reloaded.deadlines.first?.timezone == TimeZone.current.identifier,
             "migrated timezone should be persisted"
         )
+    }
+
+    private static func checkUserDeadlineEditing() throws {
+        let suite = "DdayCoreChecks-\(UUID().uuidString)"
+        let defaults = try require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let old = #"[{"id":"first","name":"Draft","label":"Review","date":"2027-01-01","time":"12:00","timezone":"UTC","createdAt":0}]"#
+        defaults.set(Data(old.utf8), forKey: "userDeadlines")
+        let store = UserDeadlineStore(defaults: defaults)
+        let original = try require(store.deadline(id: "first"))
+        try expect(original.url == nil && original.note == nil, "Read existing personal deadlines")
+        let url = try require(UserDeadline.webURL(" https://example.org/call?id=42 "))
+        for unsafe in ["file:///tmp/example", "https:///empty", "https://user:pw@example.org", "http://bad host"] {
+            try expect(UserDeadline.webURL(unsafe) == nil, "Reject invalid personal URLs")
+        }
+        let edited = UserDeadline(id: original.id, name: "New draft", label: "Review", date: "2027-01-02",
+                                  time: nil, timezone: "AoE", createdAt: .now, url: url, note: "Private")
+        try expect(store.update(edited), "An edit must find the existing item")
+        let saved = try require(UserDeadlineStore(defaults: defaults).deadline(id: original.id))
+        try expect(saved.createdAt == original.createdAt && saved.name == edited.name && saved.time == nil &&
+                   saved.url == url && saved.note == edited.note, "Editing preserves creation and optional fields")
+        store.remove(id: original.id)
+        try expect(!store.update(edited) && store.deadlines.isEmpty, "Never resurrect deleted drafts")
     }
 
     private static func checkMenuBarGlassAppearancePersists() throws {

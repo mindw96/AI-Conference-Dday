@@ -42,6 +42,19 @@ public final class UserDeadlineStore {
         deadlines = current
     }
 
+    @discardableResult
+    public func update(_ deadline: UserDeadline) -> Bool {
+        var current = deadlines
+        guard let index = current.firstIndex(where: { $0.id == deadline.id }) else { return false }
+        current[index] = UserDeadline(
+            id: deadline.id, name: deadline.name, label: deadline.label, date: deadline.date,
+            time: deadline.time, timezone: deadline.timezone, createdAt: current[index].createdAt,
+            url: deadline.url, note: deadline.note
+        )
+        deadlines = current
+        return true
+    }
+
     public func remove(id: String) {
         deadlines = deadlines.filter { $0.id != id }
     }
@@ -58,7 +71,9 @@ public final class UserDeadlineStore {
             date: deadline.date,
             time: deadline.time,
             timezone: TimeZone.current.identifier,
-            createdAt: deadline.createdAt
+            createdAt: deadline.createdAt,
+            url: deadline.url,
+            note: deadline.note
         )
     }
 
