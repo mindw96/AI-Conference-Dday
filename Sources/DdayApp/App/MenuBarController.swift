@@ -1105,6 +1105,7 @@ private final class CustomDeadlineFields: NSObject, NSComboBoxDelegate {
     private let id: String
     private let createdAt: Date
     private let dateFormatter = DateFormatter()
+    private var needsDateCorrection = false
     private(set) var validatedDeadline: UserDeadline?
 
     init(text: MenuText, addButton: NSButton, current: UserDeadline? = nil) {
@@ -1121,14 +1122,25 @@ private final class CustomDeadlineFields: NSObject, NSComboBoxDelegate {
         labelField.placeholderString = text.customLabelPlaceholder
         dateField.datePickerStyle = .textFieldAndStepper
         dateField.datePickerElements = .yearMonthDay
-        dateField.calendar = Calendar(identifier: .gregorian)
-        dateField.timeZone = .current
+        // Store the picker’s civil day in GMT so local DST and skipped dates cannot shift it.
+        var civil = Calendar(identifier: .gregorian)
+        let today = civil.dateComponents([.year, .month, .day], from: Date())
+        civil.timeZone = .gmt
+        dateField.calendar = civil
+        dateField.timeZone = .gmt
         dateFormatter.locale = Locale(identifier: "en_US_POSIX")
-        dateFormatter.timeZone = dateField.timeZone
+        dateFormatter.calendar = civil
+        dateFormatter.timeZone = .gmt
         dateFormatter.dateFormat = "yyyy-MM-dd"
-        dateField.dateValue = current.flatMap { dateFormatter.date(from: $0.date) } ?? Date()
+        if let current, let day = dateFormatter.date(from: current.date),
+           dateFormatter.string(from: day) == current.date {
+            dateField.dateValue = day
+        } else {
+            dateField.dateValue = civil.date(from: today) ?? Date()
+            needsDateCorrection = current != nil
+        }
         dateField.target = self
-        dateField.action = #selector(validate)
+        dateField.action = #selector(dateChanged)
         timeField.placeholderString = text.customTimePlaceholder
         let local = TimeZone.current.identifier
         let common = [local, "AoE", "UTC", "Asia/Seoul", "Asia/Tokyo", "America/Los_Angeles", "America/New_York", "Europe/London"]
@@ -1180,6 +1192,11 @@ private final class CustomDeadlineFields: NSObject, NSComboBoxDelegate {
         }
     }
 
+    @objc func dateChanged() {
+        needsDateCorrection = false
+        validate()
+    }
+
     @objc func validate() {
         let name = trimmed(nameField.stringValue)
         let label = trimmed(labelField.stringValue)
@@ -1199,6 +1216,7 @@ private final class CustomDeadlineFields: NSObject, NSComboBoxDelegate {
         localPreview.stringValue = "—"
         seoulPreview.stringValue = "—"
         do {
+            if needsDateCorrection { throw DeadlineCalculationError.invalidDate(draft.date) }
             let instant = try DeadlineCalculator().date(for: draft.deadline)
             if draft.time == nil {
                 localPreview.stringValue = draft.date
@@ -1206,6 +1224,7 @@ private final class CustomDeadlineFields: NSObject, NSComboBoxDelegate {
             } else {
                 let display = DateFormatter()
                 display.locale = dateFormatter.locale
+                display.calendar = dateFormatter.calendar
                 display.dateFormat = "yyyy-MM-dd HH:mm z"
                 display.timeZone = .current
                 localPreview.stringValue = display.string(from: instant)

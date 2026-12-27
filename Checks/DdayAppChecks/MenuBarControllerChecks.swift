@@ -56,8 +56,9 @@ extension MenuBarController {
             check(!add.isEnabled && fields.errorField.stringValue == text.missingName,
                   "Custom deadline requires a name in \(language)")
             fields.nameField.stringValue = "  Personal  "
-            fields.dateField.dateValue = Calendar(identifier: .gregorian)
-                .date(from: DateComponents(year: 2028, month: 2, day: 29, hour: 12))!
+            var civil = Calendar(identifier: .gregorian)
+            civil.timeZone = .gmt
+            fields.dateField.dateValue = civil.date(from: DateComponents(year: 2028, month: 2, day: 29))!
             fields.timezoneField.stringValue = "Unknown/Zone"
             fields.validate()
             check(!add.isEnabled && fields.errorField.stringValue == text.invalidTimezone,
@@ -100,11 +101,18 @@ extension MenuBarController {
                   && editor.seoulPreview.stringValue.hasPrefix("2028-03-01 08:59"),
                   "Changing zone keeps the wall clock and recomputes the instant")
             editor.timezoneField.stringValue = "America/Los_Angeles"
-            editor.dateField.dateValue = Calendar(identifier: .gregorian)
-                .date(from: DateComponents(year: 2027, month: 3, day: 14, hour: 12))!
+            editor.dateField.dateValue = civil.date(from: DateComponents(year: 2027, month: 3, day: 14))!
             editor.timeField.stringValue = "02:30"
             editor.validate()
             check(!add.isEnabled && editor.validatedDeadline == nil, "Reject a time skipped by DST")
+            let broken = UserDeadline(id: "broken", name: "Legacy", label: "Draft", date: "2027-02-29",
+                                      time: nil, timezone: "UTC", createdAt: .now)
+            let repair = CustomDeadlineFields(text: text, addButton: add, current: broken)
+            check(!add.isEnabled && repair.validatedDeadline == nil, "Never silently replace an invalid stored day with today")
+            repair.dateField.dateValue = fields.dateField.dateValue
+            repair.dateChanged()
+            check(repair.validatedDeadline?.date == "2028-02-29" && repair.validatedDeadline?.id == "broken",
+                  "Explicit correction preserves identity and GMT civil dates")
         }
         for date in ["2099-12-31", "2000-01-01"] {
             let controller = makeController(date: date)
