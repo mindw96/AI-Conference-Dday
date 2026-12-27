@@ -146,8 +146,10 @@ struct MobileDeadlineSummary: Identifiable {
         let phaseID: String?
         if case .conference(_, let id) = source { phaseID = id }
         else { phaseID = nil }
+        // Both slots share a 64 KiB Watch message. Keep the full text in the app.
         return MobileWidgetDeadlineSnapshot(
-            title: title, deadlineText: display.text, deadlineLabel: deadlineLabel,
+            title: String(title.unicodeScalars.prefix(1_024)), deadlineText: display.text,
+            deadlineLabel: String(deadlineLabel.unicodeScalars.prefix(1_024)),
             localDateText: localDateText, sourceDateText: sourceDateText,
             deadlineDate: display.deadlineDate, updatedAt: Date(),
             hasExactTime: hasExactTime, phaseID: phaseID, sourceDayEnd: display.sourceDayEnd

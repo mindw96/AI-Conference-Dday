@@ -404,6 +404,15 @@ private enum MobileChecks {
             draft.timezone = "UTC"
             try expect(model.saveCustomDeadline(draft) && model.selectedSummary?.hasExactTime == false,
                        "A valid new date-only deadline must become main")
+            var extended = CustomDeadlineDraft(editing: model.userDeadlines[0])!
+            extended.name = String(repeating: "마감", count: 3_000)
+            extended.label = extended.name
+            try expect(model.saveCustomDeadline(extended) && model.selectedSummary?.title == extended.name,
+                       "Never truncate saved names to fit displays")
+            let snapshot = model.selectedSummary!.widgetSnapshot
+            let payload = try JSONEncoder().encode(snapshot)
+            try expect(snapshot.title.count <= 4_096 && snapshot.deadlineLabel.count <= 4_096 && payload.count < 30_000,
+                       "Long names and labels must leave room for a second Watch slot")
             var stale = CustomDeadlineDraft(editing: model.userDeadlines[0])!
             stale.name = "Outdated edit"
             model.removeCustomDeadline(source: .custom(id: stale.id))
