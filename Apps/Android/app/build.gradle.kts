@@ -42,8 +42,8 @@ android {
         applicationId = "dev.mindw.dday"
         minSdk = 26
         targetSdk = 37
-        versionCode = providers.gradleProperty("ddayVersionCode").orElse("1").get().toInt()
-        versionName = providers.gradleProperty("ddayVersionName").orElse("1.0.0").get()
+        versionCode = providers.gradleProperty("ddayVersionCode").orElse("2").get().toInt()
+        versionName = providers.gradleProperty("ddayVersionName").orElse("1.6.0").get()
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
