@@ -431,6 +431,9 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         let item = NSMenuItem(title: "\(conference.name) \(conference.year)", action: nil, keyEquivalent: "")
         let submenu = NSMenu()
 
+        let checked = text.usesKorean ? "출처 확인일" : "Source checked"
+        submenu.addItem(infoItem("\(checked) \(conference.sourceCheckedAt)"))
+        submenu.addItem(.separator())
         for deadline in conference.deadlines {
             let deadlineItem = NSMenuItem(
                 title: deadlineMenuTitle(conference: conference, deadline: deadline),
@@ -627,7 +630,11 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     }
 
     private func conferenceUpdateMenuItem() -> NSMenuItem {
-        let title = isUpdatingConferences ? text.checkingConferenceUpdates : text.checkConferenceUpdates
+        var title = isUpdatingConferences ? text.checkingConferenceUpdates : text.checkConferenceUpdates
+        if !isUpdatingConferences, let date = conferenceDataUpdater.cachedDataModifiedAt() {
+            let timestamp = date.formatted(date: .abbreviated, time: .shortened)
+            title += text.usesKorean ? " (최근 \(timestamp))" : " (last updated \(timestamp))"
+        }
         let item = NSMenuItem(title: title, action: #selector(checkConferenceListUpdates), keyEquivalent: "u")
         item.target = self
         item.isEnabled = !isUpdatingConferences

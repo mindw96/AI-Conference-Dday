@@ -4,6 +4,8 @@ import Foundation
 struct MobileConferenceLoader {
     private let updater = ConferenceDataUpdater()
 
+    var lastUpdate: Date? { updater.cachedDataModifiedAt() }
+
     func loadBundledStore() throws -> ConferenceStore {
         guard let url = Bundle.main.url(forResource: "conferences", withExtension: "json") else {
             throw MobileConferenceLoaderError.missingBundledData

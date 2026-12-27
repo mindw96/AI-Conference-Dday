@@ -71,7 +71,6 @@ public struct ConferenceDataUpdater: @unchecked Sendable {
         return store
     }
 
-    #if os(macOS)
     public func cachedDataModifiedAt() -> Date? {
         guard let attributes = try? fileManager.attributesOfItem(atPath: cacheURL.path) else {
             return nil
@@ -79,7 +78,6 @@ public struct ConferenceDataUpdater: @unchecked Sendable {
 
         return attributes[.modificationDate] as? Date
     }
-    #endif
 
     private static func defaultCacheURL(fileManager: FileManager) -> URL {
         let baseURL = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first

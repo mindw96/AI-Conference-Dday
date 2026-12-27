@@ -17,6 +17,7 @@ public struct ConferenceCalendarView: View {
     @State private var page: Int? = 0
     #endif
     @AppStorage("calendarConferenceFilter") private var filter: ConferenceCalendarFilter = .all
+    @AppStorage("calendarDeadlineFilter") private var phase: DeadlineFilter = .all
     @State private var showingFilter = false
     @State private var selected: Date
     @State private var index: ConferenceCalendarIndex?
@@ -50,8 +51,8 @@ public struct ConferenceCalendarView: View {
         let agenda = ConferenceCalendarAgenda(
             selected: selected, events: events(on: selected),
             noSeries: selectedSeries?.isEmpty == true,
-            filtered: filter != .all, korean: korean, dateStyle: dateStyle,
-            showAll: { filter = .all }, onOpenDeadline: onOpenDeadline
+            filtered: filter != .all || phase != .all, korean: korean, dateStyle: dateStyle,
+            showAll: { filter = .all; phase = .all }, onOpenDeadline: onOpenDeadline
         )
         GeometryReader { geometry in
             // Allow at least 456 pt for the seven columns and 344 pt for the agenda.
@@ -139,7 +140,12 @@ public struct ConferenceCalendarView: View {
         // In the wide iPad layout the system toolbar already supplies its own material.
         let actions = VStack(alignment: .leading, spacing: 12) {
             if showHeader { monthControls }
-            filterButton
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+                                                       : AnyLayout(HStackLayout(spacing: 8))
+            layout {
+                filterButton
+                DeadlineFilterMenu(selection: $phase, korean: korean)
+            }
         }
         if #available(iOS 26, macOS 26, *) {
             GlassEffectContainer(spacing: 6) {
@@ -154,7 +160,7 @@ public struct ConferenceCalendarView: View {
         Button {
             showingFilter = true
         } label: {
-            Label(filterSummary, systemImage: "line.3.horizontal.decrease.circle")
+            Label(filterSummary, systemImage: "calendar")
                 .calendarTouchTarget()
         }
         .keyboardShortcut("f", modifiers: .command)
@@ -180,7 +186,7 @@ public struct ConferenceCalendarView: View {
 
     // A filter change only affects the visible events, not the time zone conversion.
     private func events(on date: Date) -> [ConferenceCalendarEvent] {
-        let events = index?.events(on: date) ?? []
+        let events = index?.events(on: date).filter { phase.includes($0.deadline) } ?? []
         guard case .selected(let names) = filter else { return events }
         return events.filter { names.contains($0.conference.name) }
     }

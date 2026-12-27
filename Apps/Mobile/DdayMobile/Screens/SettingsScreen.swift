@@ -38,6 +38,15 @@ struct SettingsScreen: View {
                     }
                     .disabled(model.isUpdatingData)
 
+                    LabeledContent(model.text.korean ? "마지막 목록 업데이트" : "Last catalog update") {
+                        if let date = model.lastCatalogUpdate {
+                            Text(date, format: .dateTime.year().month().day().hour().minute())
+                        } else {
+                            Text(model.text.korean ? "아직 없음" : "Not yet")
+                        }
+                    }
+                    .accessibilityIdentifier("settings.lastCatalogUpdate")
+
                     if let updateMessage = model.updateMessage {
                         Text(updateMessage)
                             .font(.footnote)

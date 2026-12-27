@@ -296,6 +296,8 @@ struct DeadlineDetailSheet: View {
                                 }
                             }
                         }
+                        Text(korean ? "출처 확인일 \(conference.sourceCheckedAt)" : "Source checked \(conference.sourceCheckedAt)")
+                            .font(.footnote).foregroundStyle(.secondary)
                         if conference.sourceUrl.isWebURL {
                             Link(destination: conference.sourceUrl) {
                                 Label(korean ? "공식 출처 열기" : "Open source", systemImage: "arrow.up.right.square")
