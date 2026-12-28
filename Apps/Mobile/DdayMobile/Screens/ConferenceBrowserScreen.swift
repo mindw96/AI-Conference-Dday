@@ -4,87 +4,97 @@ import SwiftUI
 struct ConferenceBrowserScreen: View {
     @EnvironmentObject private var model: MobileAppModel
 
+    @State private var searchText = ""
+    @AppStorage("browseDeadlineFilter") private var filter: DeadlineFilter = .all
+
+    private struct Result: Identifiable {
+        let conference: Conference
+        let summary: MobileDeadlineSummary
+        var id: String { conference.id }
+    }
+
+    private func results(for query: ConferenceQuery) -> [Result] {
+        let categories = model.categories(for: query)
+        return (model.store?.conferences ?? []).compactMap { conference in
+            guard categories.contains(conference.subcategory) else { return nil }
+            let events = model.summaries(for: conference, matching: query)
+            guard let next = events.first(where: { $0.display.remainingSeconds > 0 }) ?? events.last else { return nil }
+            return Result(conference: conference, summary: next)
+        }
+    }
+
     var body: some View {
+        let query = ConferenceQuery(searchText, filter: filter)
+        let matches = results(for: query)
         NavigationSplitView {
             List {
-                ForEach(ConferenceSubcategory.allCases, id: \.rawValue) { subcategory in
-                    Button {
-                        model.toggleSubcategory(subcategory)
+                Section {
+                    DeadlineFilterMenu(selection: $filter, korean: model.text.korean)
+                } footer: {
+                    if query.hasText {
+                        Text(model.text.korean ? "모든 분야에서 검색합니다." : "Searching all fields.")
+                    }
+                }
+                ForEach(model.categories(for: query), id: \.rawValue) { category in
+                    let items = matches.filter { $0.conference.subcategory == category }
+                    let title = model.text.subcategoryTitle(category)
+                    rows(items.filter { $0.summary.display.remainingSeconds > 0 }, title: title, query: query)
+                    rows(items.filter { $0.summary.display.remainingSeconds <= 0 },
+                         title: "\(title) · \(model.text.pastConferences)", query: query)
+                }
+                if matches.isEmpty {
+                    ContentUnavailableView(model.text.noConferences, systemImage: "magnifyingglass")
+                }
+            }
+            .navigationTitle(model.text.conferencesTab)
+            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: model.text.korean ? "학회명, 개최지, 연도, 분야" : "Conference, location, year, field")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        ForEach(ConferenceSubcategory.allCases, id: \.rawValue) { category in
+                            Toggle(model.text.subcategoryTitle(category), isOn: Binding(
+                                get: { model.isSubcategorySelected(category) },
+                                set: { _ in model.toggleSubcategory(category) }
+                            ))
+                            .disabled(model.selectedSubcategories == [category])
+                        }
                     } label: {
-                        HStack {
-                            Text(model.text.subcategoryTitle(subcategory))
-                            Spacer()
-                            if model.isSubcategorySelected(subcategory) {
-                                Image(systemName: "checkmark")
-                                    .foregroundStyle(.tint)
-                            }
-                        }
+                        Label(model.text.categories, systemImage: "square.grid.2x2")
                     }
+                    .accessibilityIdentifier("conferences.categories")
+                    .disabled(query.hasText)
                 }
             }
-            .navigationTitle(model.text.categories)
-        } content: {
-            List {
-                ForEach(model.selectedSubcategories, id: \.rawValue) { subcategory in
-                    let conferences = model.conferences(in: subcategory)
-                    if !conferences.isEmpty {
-                        Section(model.text.subcategoryTitle(subcategory)) {
-                            ForEach(conferences) { conference in
-                                NavigationLink {
-                                    ConferenceDetailScreen(conference: conference)
-                                } label: {
-                                    ConferenceRow(conference: conference)
-                                }
-                            }
-                        }
-                    }
-
-                    let pastConferences = model.pastConferences(in: subcategory)
-                    if !pastConferences.isEmpty {
-                        Section("\(model.text.subcategoryTitle(subcategory)) - \(model.text.pastConferences)") {
-                            ForEach(pastConferences) { conference in
-                                NavigationLink {
-                                    ConferenceDetailScreen(conference: conference)
-                                } label: {
-                                    ConferenceRow(conference: conference)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .navigationTitle(
-                model.selectedSubcategories.count == 1
-                    ? model.text.subcategoryTitle(model.firstSelectedSubcategory)
-                    : model.text.selectedCategories
-            )
         } detail: {
-            if let conference = model.selectedCategoryConferences().first {
-                ConferenceDetailScreen(conference: conference)
+            if let first = matches.first(where: { $0.summary.display.remainingSeconds > 0 }) ?? matches.first {
+                ConferenceDetailScreen(conference: first.conference, query: query)
             } else {
-                ContentUnavailableView(
-                    model.text.noConferences,
-                    systemImage: "calendar.badge.exclamationmark"
-                )
+                ContentUnavailableView(model.text.noConferences, systemImage: "calendar.badge.exclamationmark")
             }
         }
     }
-}
 
-private struct ConferenceRow: View {
-    @EnvironmentObject private var model: MobileAppModel
-    let conference: Conference
-
-    var body: some View {
-        let summary = model.summary(for: conference)
-
-        DeadlineRowLabel(title: conference.name, subtitle: summary?.deadlineLabel, countdown: summary?.display.text)
+    @ViewBuilder private func rows(_ results: [Result], title: String, query: ConferenceQuery) -> some View {
+        if !results.isEmpty {
+            Section(title) {
+                ForEach(results) { result in
+                    NavigationLink {
+                        ConferenceDetailScreen(conference: result.conference, query: query)
+                    } label: {
+                        DeadlineRowLabel(title: "\(result.conference.name) \(result.conference.year)",
+                                         subtitle: result.summary.deadlineLabel, countdown: result.summary.display.text)
+                    }
+                }
+            }
+        }
     }
 }
 
 private struct ConferenceDetailScreen: View {
     @EnvironmentObject private var model: MobileAppModel
     let conference: Conference
+    let query: ConferenceQuery
     @State private var presented: LiveDeadlineKey?
 
     var body: some View {
@@ -93,8 +103,10 @@ private struct ConferenceDetailScreen: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(conference.fullName)
                         .font(.headline)
-                    Text("\(conference.location) - \(conference.year)")
+                    Text("\(conference.location) · \(String(conference.year))")
                         .foregroundStyle(.secondary)
+                    Text(model.text.korean ? "출처 확인일 \(conference.sourceCheckedAt)" : "Source checked \(conference.sourceCheckedAt)")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
                 if conference.deadlines.contains(where: { $0.type == .conferenceStart || $0.type == .conferenceEnd }) {
                     CalendarExport { add in
@@ -108,7 +120,7 @@ private struct ConferenceDetailScreen: View {
             }
 
             Section(model.text.deadlines) {
-                ForEach(model.summaries(for: conference)) { summary in
+                ForEach(model.summaries(for: conference, matching: query)) { summary in
                     VStack(alignment: .leading, spacing: 10) {
                         DeadlineRowLabel(title: summary.deadlineLabel,
                                          subtitle: summary.hasExactTime ? summary.sourceDateText : summary.localDateText,

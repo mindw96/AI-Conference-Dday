@@ -15,6 +15,7 @@ enum DdayCoreChecks {
         try checkDateOnlyDisplay()
         try checkInvalidDeadlineTimezoneIsRejected()
         try checkInvalidStoredUserDeadlineTimezoneIsMigrated()
+        try checkUserDeadlineEditing()
         try checkMenuBarGlassAppearancePersists()
         try checkAoEMapsToUTCMinusTwelve()
         try checkAoEDeadlineUsesLocalDisplayTimezone()
@@ -447,6 +448,29 @@ enum DdayCoreChecks {
         )
     }
 
+    private static func checkUserDeadlineEditing() throws {
+        let suite = "DdayCoreChecks-\(UUID().uuidString)"
+        let defaults = try require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let old = #"[{"id":"first","name":"Draft","label":"Review","date":"2027-01-01","time":"12:00","timezone":"UTC","createdAt":0}]"#
+        defaults.set(Data(old.utf8), forKey: "userDeadlines")
+        let store = UserDeadlineStore(defaults: defaults)
+        let original = try require(store.deadline(id: "first"))
+        try expect(original.url == nil && original.note == nil, "Read existing personal deadlines")
+        let url = try require(UserDeadline.webURL(" https://example.org/call?id=42 "))
+        for unsafe in ["file:///tmp/example", "https:///empty", "https://user:pw@example.org", "http://bad host"] {
+            try expect(UserDeadline.webURL(unsafe) == nil, "Reject invalid personal URLs")
+        }
+        let edited = UserDeadline(id: original.id, name: "New draft", label: "Review", date: "2027-01-02",
+                                  time: nil, timezone: "AoE", createdAt: .now, url: url, note: "Private")
+        try expect(store.update(edited), "An edit must find the existing item")
+        let saved = try require(UserDeadlineStore(defaults: defaults).deadline(id: original.id))
+        try expect(saved.createdAt == original.createdAt && saved.name == edited.name && saved.time == nil &&
+                   saved.url == url && saved.note == edited.note, "Editing preserves creation and optional fields")
+        store.remove(id: original.id)
+        try expect(!store.update(edited) && store.deadlines.isEmpty, "Never resurrect deleted drafts")
+    }
+
     private static func checkMenuBarGlassAppearancePersists() throws {
         let suiteName = "DdayCoreChecks-\(UUID().uuidString)"
         let defaults = try require(UserDefaults(suiteName: suiteName))
@@ -688,11 +712,14 @@ enum DdayCoreChecks {
         }
         let bundledURL = temporaryDirectory.appendingPathComponent("bundled.json")
         try catalog("bundle", dates: ["2026-01-01", "2026-06-12", "2026-02-01"]).write(to: bundledURL)
+        try expect(updater.cachedDataModifiedAt() == nil, "The bundled catalog is not a successful download")
         let initial = try updater.loadPreferred(bundledURL: bundledURL)
         try expect(initial.conference(id: "bundle-1") != nil, "expected bundle without a cache")
         for (date, expected) in [("2026-06-11", "bundle"), ("2026-06-12", "cache"), ("2026-06-13", "cache")] {
             try catalog("cache", dates: ["2026-03-01", date, "2026-04-01"]).write(to: cacheURL)
+            let lastWrite = try require(updater.cachedDataModifiedAt())
             let selected = try updater.loadPreferred(bundledURL: bundledURL)
+            try expect(updater.cachedDataModifiedAt() == lastWrite, "Reading a catalog must not advance last update time")
             try expect(selected.conference(id: "\(expected)-1") != nil, "expected \(expected) for cache checked \(date)")
         }
         try Data("invalid bundle".utf8).write(to: bundledURL)
@@ -756,6 +783,37 @@ enum DdayCoreChecks {
         let store = try ConferenceStore.load(from: url)
 
         try expect(store.conferences.count >= 29, "expected at least 29 seed conferences")
+        let acl = try require(store.conference(id: "acl-2027"))
+        let mlsys = try require(store.conference(id: "mlsys-2027"))
+        let icml = try require(store.conference(id: "icml-2027"))
+        let naacl = try require(store.conference(id: "naacl-2027"))
+        let papers = ConferenceQuery(filter: .papers)
+        try expect(ConferenceQuery("  aCl 2027년 KYOTO NLP ARR  ", filter: .papers).deadlines(in: acl).map(\.id) == ["arr-submission"],
+                   "Search across name, edition, venue, category and phase")
+        try expect(ConferenceQuery("ARR", filter: .papers).deadlines(in: icml).isEmpty,
+                   "A generic full paper is not an ARR submission")
+        try expect(ConferenceQuery("ACL-2027", filter: .papers).deadlines(in: acl) == papers.deadlines(in: acl),
+                   "Accept a hyphen between name and year")
+        try expect(ConferenceQuery("2026").deadlines(in: acl).isEmpty, "Year selects the conference edition")
+        try expect(!ConferenceQuery("international conference on machine learning").deadlines(in: icml).isEmpty,
+                   "Search by full name")
+        try expect(papers.deadlines(in: icml).map(\.type) == [.abstract, .submission], "Include abstracts and papers")
+        try expect(papers.deadlines(in: mlsys).map(\.id) == ["full-paper"], "Exclude author response from submissions")
+        try expect(ConferenceQuery("rebuttal", filter: .response).deadlines(in: mlsys).map(\.id) == ["author-response"],
+                   "Recognize author responses independently of the wire type")
+        try expect(ConferenceQuery("리뷰", filter: .reviews).deadlines(in: naacl).map(\.id) == ["meta-reviews-released"],
+                   "Review publication is separate from decisions")
+        try expect(ConferenceQuery(filter: .decision).deadlines(in: naacl).map(\.id) == ["notification"],
+                   "Decisions exclude reviews")
+        try expect(ConferenceQuery(filter: .commitment).deadlines(in: naacl).map(\.id) == ["commitment"],
+                   "Commitment is a separate phase")
+        for conference in store.conferences {
+            try expect(ConferenceQuery("  ").deadlines(in: conference) == conference.deadlines, "Clearing search restores all deadlines")
+            for deadline in conference.deadlines {
+                let phases = DeadlineFilter.allCases.filter { $0 != .all && $0 != .papers && $0.includes(deadline) }
+                try expect(phases.count == 1, "Each event needs exactly one detailed filter")
+            }
+        }
         try expect(
             store.conferences.allSatisfy { !$0.deadlines.isEmpty },
             "each conference must have at least one deadline"

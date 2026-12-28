@@ -55,6 +55,22 @@ struct MobileAppText {
 
     var customTitle: String { korean ? "사용자 D-Day" : "Custom D-Day" }
     var addCustomDday: String { korean ? "사용자 D-Day 추가" : "Add Custom D-Day" }
+    var editCustomDday: String { korean ? "사용자 D-Day 편집" : "Edit Custom D-Day" }
+    var includeTime: String { korean ? "시각 설정" : "Include time" }
+    var time: String { korean ? "시각" : "Time" }
+    var koreaTime: String { korean ? "한국 시간 (KST)" : "Korea time (KST)" }
+    var deviceTime: String { korean ? "기기 시간" : "Device time" }
+    var searchTimezones: String { korean ? "도시 또는 시간대 검색" : "Search city or time zone" }
+    var customURL: String { korean ? "관련 링크 (선택)" : "Link (optional)" }
+    var customNote: String { korean ? "메모 (선택)" : "Note (optional)" }
+    var invalidURL: String {
+        korean ? "http:// 또는 https://로 시작하는 올바른 링크를 입력해 주세요."
+               : "Enter a valid link starting with http:// or https://."
+    }
+    var invalidWallTime: String {
+        korean ? "선택한 시간대에 존재하지 않는 날짜 또는 시각입니다."
+               : "This date or time does not exist in the selected time zone."
+    }
     var noCustomDeadlines: String { korean ? "추가한 사용자 D-Day가 없습니다" : "No custom D-Days" }
     var name: String { korean ? "이름" : "Name" }
     var label: String { korean ? "라벨" : "Label" }

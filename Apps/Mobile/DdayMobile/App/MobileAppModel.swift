@@ -33,6 +33,7 @@ final class MobileAppModel: ObservableObject {
     @Published private(set) var secondarySource: MobileDeadlineSource?
     @Published private(set) var isUpdatingData = false
     @Published private(set) var updateMessage: String?
+    @Published private(set) var lastCatalogUpdate: Date?
     @Published private(set) var notificationsEnabled = false
     @Published private(set) var notificationMessage: String?
     @Published private(set) var widgetAppearance: MobileWidgetAppearance = .standard
@@ -105,6 +106,7 @@ final class MobileAppModel: ObservableObject {
             store = nil
             errorMessage = error.localizedDescription
         }
+        lastCatalogUpdate = loader.lastUpdate
         syncWidgetSnapshot()
     }
 
@@ -135,38 +137,21 @@ final class MobileAppModel: ObservableObject {
         secondarySource.flatMap { summary(for: $0) }
     }
 
-    func conferences(in subcategory: ConferenceSubcategory) -> [Conference] {
-        (store?.conferences ?? [])
-            .filter { $0.subcategory == subcategory }
-            .filter { nextSummary(for: $0) != nil }
-    }
-
-    func pastConferences(in subcategory: ConferenceSubcategory) -> [Conference] {
-        (store?.conferences ?? [])
-            .filter { $0.subcategory == subcategory }
-            .filter { nextSummary(for: $0) == nil }
-    }
-
-    var firstSelectedSubcategory: ConferenceSubcategory {
-        selectedSubcategories.first ?? .ml
-    }
-
-    func summary(for conference: Conference) -> MobileDeadlineSummary? {
-        nextSummary(for: conference) ?? fallbackSummary(for: conference)
-    }
-
-    func summaries(for conference: Conference) -> [MobileDeadlineSummary] {
-        conference.deadlines
-            .compactMap { deadline in
-                summary(for: conference, deadline: deadline)
-            }
+    func summaries(for conference: Conference, matching query: ConferenceQuery = .init()) -> [MobileDeadlineSummary] {
+        query.deadlines(in: conference)
+            .compactMap { summary(for: conference, deadline: $0) }
             .sorted { $0.display.deadlineDate < $1.display.deadlineDate }
     }
 
-    func upcomingSummaries(in subcategory: ConferenceSubcategory) -> [MobileDeadlineSummary] {
+    func categories(for query: ConferenceQuery) -> [ConferenceSubcategory] {
+        query.hasText ? ConferenceSubcategory.allCases : selectedSubcategories
+    }
+
+    func upcomingSummaries(in subcategory: ConferenceSubcategory, matching query: ConferenceQuery) -> [MobileDeadlineSummary] {
         store?.conferences
             .filter { $0.subcategory == subcategory }
-            .flatMap(upcomingSummaries(for:))
+            .flatMap { summaries(for: $0, matching: query) }
+            .filter { $0.display.remainingSeconds > 0 }
             .sorted { $0.display.deadlineDate < $1.display.deadlineDate } ?? []
     }
 
@@ -191,14 +176,6 @@ final class MobileAppModel: ObservableObject {
             updatedSubcategories.contains($0)
         }
         saveSelectedSubcategories()
-    }
-
-    func selectedCategoryConferences() -> [Conference] {
-        selectedSubcategories.flatMap { conferences(in: $0) }
-    }
-
-    func selectedCategoryPastConferences() -> [Conference] {
-        selectedSubcategories.flatMap { pastConferences(in: $0) }
     }
 
     private func saveSelectedSubcategories() {
@@ -318,31 +295,22 @@ final class MobileAppModel: ObservableObject {
         secondarySource == source
     }
 
-    static func defaultCustomDeadlineDate(now: Date = .now, calendar: Calendar = .current) -> Date {
-        calendar.date(bySettingHour: 23, minute: 59, second: 0, of: now) ?? now
-    }
-
-    func addCustomDeadline(
-        name: String,
-        label: String,
-        date: Date,
-        timezone: CustomDeadlineTimezone
-    ) {
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        let deadline = UserDeadline(
-            id: UUID().uuidString,
-            name: trimmedName,
-            label: trimmedLabel.isEmpty ? "Deadline" : trimmedLabel,
-            date: Self.dateFormatter.string(from: date),
-            time: Self.timeFormatter.string(from: date),
-            timezone: timezone.deadlineTimezoneIdentifier,
-            createdAt: Date()
-        )
-
-        userDeadlineStore.add(deadline)
-        userDeadlines = userDeadlineStore.deadlines
-        select(.custom(id: deadline.id))
+    func saveCustomDeadline(_ draft: CustomDeadlineDraft) -> Bool {
+        guard draft.canSave else { return false }
+        let deadline = draft.value
+        if draft.editing {
+            guard userDeadlineStore.update(deadline) else { return false }
+            userDeadlines = userDeadlineStore.deadlines
+            lastChange = nil
+            syncWidgetSnapshot(reload: true)
+            Task { await refreshNotificationsIfNeeded() }
+        } else {
+            guard userDeadlineStore.deadline(id: deadline.id) == nil else { return false }
+            userDeadlineStore.add(deadline)
+            userDeadlines = userDeadlineStore.deadlines
+            select(.custom(id: deadline.id))
+        }
+        return true
     }
 
     func removeCustomDeadline(source: MobileDeadlineSource) {
@@ -378,6 +346,7 @@ final class MobileAppModel: ObservableObject {
         do {
             store = try await loader.fetchLatestStore()
             errorMessage = nil
+            lastCatalogUpdate = loader.lastUpdate
             updateMessage = text.updateSucceeded
             syncWidgetSnapshot(reload: true, afterCatalogRefresh: true)
             await refreshNotificationsIfNeeded()
@@ -593,23 +562,6 @@ final class MobileAppModel: ObservableObject {
         return lines.joined(separator: "\n")
     }
 
-    private func nextSummary(for conference: Conference) -> MobileDeadlineSummary? {
-        upcomingSummaries(for: conference)
-            .min { $0.display.deadlineDate < $1.display.deadlineDate }
-    }
-
-    private func fallbackSummary(for conference: Conference) -> MobileDeadlineSummary? {
-        conference.deadlines
-            .compactMap { summary(for: conference, deadline: $0) }
-            .max { $0.display.deadlineDate < $1.display.deadlineDate }
-    }
-
-    private func upcomingSummaries(for conference: Conference) -> [MobileDeadlineSummary] {
-        conference.deadlines
-            .compactMap { summary(for: conference, deadline: $0) }
-            .filter { $0.display.remainingSeconds > 0 }
-    }
-
     private func summary(
         for conference: Conference,
         deadline: ConferenceDeadline
@@ -808,20 +760,4 @@ final class MobileAppModel: ObservableObject {
 
         return [.ml]
     }
-
-    private static let dateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter
-    }()
-
-    private static let timeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "HH:mm"
-        return formatter
-    }()
 }

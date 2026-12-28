@@ -8,6 +8,8 @@ public struct UserDeadline: Codable, Equatable, Identifiable, Sendable {
     public let time: String?
     public let timezone: String
     public let createdAt: Date
+    public let url: URL?
+    public let note: String?
 
     public init(
         id: String,
@@ -16,7 +18,9 @@ public struct UserDeadline: Codable, Equatable, Identifiable, Sendable {
         date: String,
         time: String?,
         timezone: String,
-        createdAt: Date
+        createdAt: Date,
+        url: URL? = nil,
+        note: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -25,6 +29,16 @@ public struct UserDeadline: Codable, Equatable, Identifiable, Sendable {
         self.time = time
         self.timezone = timezone
         self.createdAt = createdAt
+        self.url = url
+        self.note = note
+    }
+
+    public static func webURL(_ input: String) -> URL? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+              let url = URL(string: text), url.isWebURL, url.host?.isEmpty == false,
+              url.user == nil, url.password == nil else { return nil }
+        return url
     }
 
     public var deadline: ConferenceDeadline {

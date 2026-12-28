@@ -86,6 +86,9 @@ private enum MobileChecks {
         try await checkDisableDuringPermissionCheck()
         try await checkDisabledModelClearsPendingReminders()
         try checkCustomDeadlineDefault()
+        try checkCustomWallTime()
+        try await checkCustomEdits()
+        try await checkCustomValidation()
         try checkCustomDeadlineSurvivesCatalogFailure()
         try await checkWatchSelectionSurvivesCatalogFailure()
         try await checkWatchClearsWithoutSelection()
@@ -97,9 +100,10 @@ private enum MobileChecks {
         try checkBothSnapshotsSurviveCatalogFailure()
         try await checkDualSelectionRemindersAreDeduplicated()
         try await checkSnapshotTimePrecision()
+        try await checkConferenceSearch()
         try await checkConferencePeriods()
         try await checkWidgetReloads()
-        print("PASS: 23 mobile regression checks")
+        print("PASS: 27 mobile regression checks")
     }
 
     private static func expect(_ value: @autoclosure () -> Bool, _ message: String) throws {
@@ -304,14 +308,117 @@ private enum MobileChecks {
 
     private static func checkCustomDeadlineDefault() throws {
         let now = date("2030-09-20T00:05:02+09:00")
-        let initial = MobileAppModel.defaultCustomDeadlineDate(now: now, calendar: calendar)
-        try expect(initial == date("2030-09-20T23:59:00+09:00"), "New deadlines should start at 23:59 today")
+        var initial = CustomDeadlineDraft(now: now, localZone: calendar.timeZone)
+        try expect(initial.value.time == "23:59" && initial.value.date == "2030-09-20" && initial.timezone == "AoE",
+                   "A new deadline defaults to 23:59 AoE on the device's current day")
+        initial.timezone = calendar.timeZone.identifier
+        try expect(initial.display?.deadlineDate == date("2030-09-20T23:59:00+09:00"), "New deadlines should start at 23:59 today")
 
-        var pacific = calendar
-        pacific.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let pacific = TimeZone(identifier: "America/Los_Angeles")!
         let spring = date("2027-03-14T00:05:00-08:00")
-        let adjusted = MobileAppModel.defaultCustomDeadlineDate(now: spring, calendar: pacific)
-        try expect(adjusted == date("2027-03-14T23:59:00-07:00"), "Keep 23:59 across a DST change")
+        var adjusted = CustomDeadlineDraft(now: spring, localZone: pacific)
+        adjusted.timezone = pacific.identifier
+        try expect(adjusted.display?.deadlineDate == date("2027-03-14T23:59:00-07:00"), "Keep 23:59 across a DST change")
+    }
+
+    private static func checkCustomWallTime() throws {
+        var draft = CustomDeadlineDraft()
+        draft.name = "Submission"
+        draft.wallTime = date("2030-09-21T23:59:00Z")
+        let seoul = date("2030-09-22T20:59:00+09:00")
+        try expect(draft.display?.deadlineDate == seoul, "AoE preview must show the next day in Korea")
+        draft.timezone = "UTC"
+        try expect(draft.display?.deadlineDate == date("2030-09-22T08:59:00+09:00"), "UTC conversion must preserve picker numbers")
+        draft.timezone = "America/Los_Angeles"
+        draft.wallTime = date("2027-03-14T02:30:00Z")
+        try expect(!draft.canSave && draft.display == nil, "A DST gap must not roll forward or display a false preview")
+        draft.timezone = "Asia/Tokyo"
+        try expect(draft.canSave && draft.display?.deadlineDate == date("2027-03-14T02:30:00+09:00"),
+                   "A valid time in the source zone must not depend on the device's DST")
+    }
+
+    private static func checkCustomEdits() async throws {
+        let center = MockNotificationCenter()
+        try await withModel(center: center) { model, defaults in
+            seedCustomPair(defaults: defaults)
+            model.load()
+            let first = MobileDeadlineSource.custom(id: "first")
+            let second = MobileDeadlineSource.custom(id: "second")
+            model.select(first)
+            model.selectSecondary(second)
+            await model.setNotificationsEnabled(true)
+            let stored = UserDeadlineStore(defaults: defaults)
+            let snapshots = MobileWidgetSnapshotStore(defaults: defaults)
+            let original = stored.deadline(id: "second")!
+            var draft = CustomDeadlineDraft(editing: original)!
+            try expect(draft.value == original, "Opening a deadline for editing must preserve its original wall time")
+            draft.name = " Revised "
+            draft.wallTime = date("2030-10-21T23:59:00Z")
+            draft.timezone = "AoE"
+            draft.url = " https://example.org/draft "
+            draft.note = " Private draft "
+            try expect(model.saveCustomDeadline(draft), "Edit must save")
+            let saved = stored.deadline(id: "second")!
+            try expect(saved.name == "Revised" && saved.createdAt == original.createdAt && stored.deadlines.count == 2,
+                       "Editing must retain original ID and insertion order")
+            try expect(saved.url?.absoluteString == "https://example.org/draft" && saved.note == "Private draft",
+                       "Trim and persist URL and note")
+            try expect(model.selectedSource == first && model.secondarySource == second &&
+                       snapshots.load()?.title == "First deadline" && snapshots.loadSecondary()?.title == "Revised",
+                       "Editing the secondary must refresh it without selecting it as main")
+            let due = date("2030-10-22T20:59:00+09:00")
+            try expect(snapshots.loadSecondary()?.deadlineDate == due, "The preview and saved widget instant must agree")
+            let exported = model.calendarEventDrafts(for: model.secondarySummary!).first
+            try expect(exported?.notes?.contains("Private draft") == false && exported?.url == nil,
+                       "Personal notes and links must stay private to the app")
+            await model.refreshNotificationsIfNeeded()
+            let reminder = center.requests["dday-reminder-custom-second-day"]
+            let trigger = reminder?.trigger as? UNCalendarNotificationTrigger
+            try expect(trigger?.dateComponents.date == date("2030-10-22T09:00:00+09:00") && center.requests.count == 8,
+                       "Edits must reschedule existing reminders without duplicates")
+            var main = CustomDeadlineDraft(editing: stored.deadline(id: "first")!)!
+            main.hasTime = false
+            try expect(model.saveCustomDeadline(main) && snapshots.load()?.hasExactTime == false,
+                       "An edited date-only main deadline must retain the selected slot and lose its countdown")
+            let reopened = CustomDeadlineDraft(editing: stored.deadline(id: "first")!)!
+            try expect(!reopened.hasTime && reopened.value.time == nil && reopened.value.date == "2030-09-20",
+                       "Reopening and saving a date-only deadline cannot invent 23:59")
+            let restored = restoredModel(defaults: defaults)
+            try expect(restored.selectedSource == first && restored.secondarySource == second &&
+                       restored.secondarySummary?.userDeadline == saved, "Restore edited data and both selections after relaunch")
+        }
+    }
+
+    private static func checkCustomValidation() async throws {
+        try await withModel(center: MockNotificationCenter()) { model, _ in
+            var draft = CustomDeadlineDraft()
+            draft.name = "  "
+            try expect(!model.saveCustomDeadline(draft), "Reject a blank name")
+            draft.name = "Untimed"
+            draft.url = "file:///tmp/example"
+            try expect(!model.saveCustomDeadline(draft) && model.userDeadlines.isEmpty, "Reject non-web links")
+            draft.url = ""
+            draft.hasTime = false
+            draft.timezone = "Bad/Zone"
+            try expect(!model.saveCustomDeadline(draft), "An untimed deadline must still have a valid zone")
+            draft.timezone = "UTC"
+            try expect(model.saveCustomDeadline(draft) && model.selectedSummary?.hasExactTime == false,
+                       "A valid new date-only deadline must become main")
+            var extended = CustomDeadlineDraft(editing: model.userDeadlines[0])!
+            extended.name = String(repeating: "마감", count: 3_000)
+            extended.label = extended.name
+            try expect(model.saveCustomDeadline(extended) && model.selectedSummary?.title == extended.name,
+                       "Never truncate saved names to fit displays")
+            let snapshot = model.selectedSummary!.widgetSnapshot
+            let payload = try JSONEncoder().encode(snapshot)
+            try expect(snapshot.title.count <= 4_096 && snapshot.deadlineLabel.count <= 4_096 && payload.count < 30_000,
+                       "Long names and labels must leave room for a second Watch slot")
+            var stale = CustomDeadlineDraft(editing: model.userDeadlines[0])!
+            stale.name = "Outdated edit"
+            model.removeCustomDeadline(source: .custom(id: stale.id))
+            try expect(!model.saveCustomDeadline(stale) && model.userDeadlines.isEmpty && model.selectedSource == nil,
+                       "A stale edit must not recreate a deleted deadline")
+        }
     }
 
     private static func checkCustomDeadlineSurvivesCatalogFailure() throws {
@@ -356,7 +463,12 @@ private enum MobileChecks {
 
     private static func checkWatchClearsDeletedCustomSelection() async throws {
         try await withModel(center: MockNotificationCenter()) { model, defaults in
-            model.addCustomDeadline(name: "Saved custom", label: "Paper", date: date("2030-09-20T18:00:00+09:00"), timezone: .local)
+            var draft = CustomDeadlineDraft()
+            draft.name = "Saved custom"
+            draft.label = "Paper"
+            draft.wallTime = date("2030-09-20T18:00:00Z")
+            draft.timezone = TimeZone.current.identifier
+            try expect(model.saveCustomDeadline(draft), "Adding a local deadline must succeed")
             guard let selected = model.selectedSource else {
                 throw CheckFailure(description: "Adding a custom deadline must select it")
             }
@@ -451,6 +563,22 @@ private enum MobileChecks {
         let store = UserDeadlineStore(defaults: defaults)
         store.add(UserDeadline(id: "first", name: "First deadline", label: "Paper", date: "2030-09-20", time: "18:00", timezone: "Asia/Seoul", createdAt: date("2026-01-01T00:00:00Z")))
         store.add(UserDeadline(id: "second", name: "Second deadline", label: "Abstract", date: "2030-09-25", time: "18:00", timezone: "Asia/Seoul", createdAt: date("2026-01-02T00:00:00Z")))
+    }
+
+    private static func checkConferenceSearch() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let store = try ConferenceStore.load(from: root.appendingPathComponent("../../../data/conferences.json"))
+        guard let acl = store.conference(id: "acl-2027") else { throw CheckFailure(description: "Missing ACL") }
+        try await withModel(center: MockNotificationCenter()) { model, _ in
+            if !model.isSubcategorySelected(.ml) { model.toggleSubcategory(.ml) }
+            if model.isSubcategorySelected(.nlp) { model.toggleSubcategory(.nlp) }
+            let query = ConferenceQuery("Kyoto ACL 2027년", filter: .papers)
+            try expect(model.categories(for: query).contains(.nlp), "Search must reach unselected fields")
+            let matches = model.summaries(for: acl, matching: query)
+            try expect(matches.count == 1 && matches.first?.source == .conference(conferenceID: "acl-2027", deadlineID: "arr-submission"),
+                       "The paper list must exclude commitments and decisions")
+            try expect(!model.categories(for: ConferenceQuery()).contains(.nlp), "Clear search to restore selected fields")
+        }
     }
 
     private static func checkConferencePeriods() async throws {

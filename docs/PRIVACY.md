@@ -8,7 +8,9 @@ Dday is local-first and does not collect personal data from your use of the app.
 - No tracking is used.
 - User settings are stored locally with `UserDefaults` on Apple platforms and
   `SharedPreferences` on Android.
-- Custom D-Days are stored locally on the device.
+- Custom D-Days, including optional web links and notes, are stored locally.
+  These links and notes are excluded from Watch transfers, widget displays,
+  reminders and calendar exports.
 - Selected conference settings are stored locally on the device.
 - On iPhone and iPad, optional deadline reminders are scheduled locally through
   the system notification service. Dday does not use a notification server.
@@ -48,8 +50,8 @@ removed there. Removing Dday does not remove those calendar events.
 
 ## Network services and support
 
-Public catalog downloads and links opened from Dday use GitHub or the selected
-conference's website. Those services may receive normal network information,
+The public catalog is downloaded from GitHub. Opening a conference or custom
+link takes you to the chosen website. These services may receive normal network information,
 such as an IP address, under their own privacy policies. See the
 [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 

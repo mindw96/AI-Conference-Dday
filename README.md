@@ -38,6 +38,23 @@ deadline you care about most. iPhone also supports Lock Screen widgets.
 - Local-first settings and custom data.
 - Manual conference list update from the public GitHub dataset.
 
+## Using 1.6.0
+
+- Combine a conference name, full title, city, year or field in a search such as
+  \`ACL 2027 Kyoto\`. Home and Conferences search across all fields and remember
+  your selected fields when you clear the search.
+- **Paper submissions only** includes abstracts, registration, full papers and ARR
+  submissions. Select responses, commitments, decisions or camera-ready dates separately.
+- On iPhone, iPad and Mac, combine calendar filters for series and event type.
+  On Mac, open the conference calendar and press ⌘F to find and jump to an event.
+- Edit a custom deadline without losing its selection. Leave the time unspecified
+  or choose AoE, UTC, your device zone or a city. Timed entries preview the date
+  and time in Korea and on your device. A web link and notes are optional.
+- Each conference shows when its source was checked. Settings or the Mac update
+  menu shows when this device last downloaded and saved the catalog.
+- On Mac, choose **Open at Login** to enable automatic launch. The menu opens
+  System Settings if the operating system requires approval.
+
 ## Distribution
 
 - iPhone and iPad: distributed through the App Store.

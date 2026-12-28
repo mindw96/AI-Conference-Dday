@@ -16,6 +16,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.time.Instant
 import java.time.LocalDate
 
 class ConferenceRepository internal constructor(
@@ -37,6 +38,10 @@ class ConferenceRepository internal constructor(
             return@withContext cache
         }
         if (bundle.latestSourceCheck() > cache.latestSourceCheck()) bundle else cache
+    }
+
+    suspend fun lastUpdate(): Instant? = withContext(Dispatchers.IO) {
+        cacheFile.lastModified().takeIf { it > 0 }?.let(Instant::ofEpochMilli)
     }
 
     suspend fun refresh(): List<Conference> = withContext(Dispatchers.IO) {

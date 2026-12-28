@@ -4,8 +4,10 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import dev.mindw.dday.data.DdayPreferenceKeys
 import dev.mindw.dday.data.ConferenceRepository
+import dev.mindw.dday.data.DdayPreferenceKeys
+import dev.mindw.dday.data.decodeCustomDeadlines
+import dev.mindw.dday.data.encodeCustomDeadlines
 import dev.mindw.dday.model.AppLanguage
 import dev.mindw.dday.model.CalendarEventDraft
 import dev.mindw.dday.model.Conference
@@ -17,9 +19,14 @@ import dev.mindw.dday.model.DeadlineSummary
 import dev.mindw.dday.model.WidgetBackground
 import dev.mindw.dday.model.WidgetTextColor
 import dev.mindw.dday.model.calendarEventDraft
+import dev.mindw.dday.model.isWebLink
 import dev.mindw.dday.model.summaryFor
 import dev.mindw.dday.model.toSummary
+import dev.mindw.dday.model.validDateAndTime
 import dev.mindw.dday.widget.DdayWidgetProvider
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,13 +34,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.ZoneOffset
-import java.util.UUID
 
 data class DdayUiState(
     val conferences: List<Conference> = emptyList(),
@@ -45,11 +45,25 @@ data class DdayUiState(
     val widgetBackground: WidgetBackground = WidgetBackground.System,
     val widgetTextColor: WidgetTextColor = WidgetTextColor.Auto,
     val now: Instant = Instant.now(),
+    val search: String = "",
+    val filter: DeadlineFilter = DeadlineFilter.All,
+    val lastUpdate: Instant? = null,
     val isLoading: Boolean = true,
     val errorMessage: String? = null,
     val isUpdating: Boolean = false,
     val updateStatus: UpdateStatus = UpdateStatus.Idle,
 )
+
+internal fun DdayUiState.savingCustomDeadline(deadline: CustomDeadline): DdayUiState {
+    val index = customDeadlines.indexOfFirst { it.id == deadline.id }
+    if (index < 0) {
+        return copy(
+            customDeadlines = customDeadlines + deadline,
+            selectedSource = DeadlineSource.CustomSource(deadline.id),
+        )
+    }
+    return copy(customDeadlines = customDeadlines.toMutableList().apply { set(index, deadline) })
+}
 
 sealed interface UpdateStatus {
     data object Idle : UpdateStatus
@@ -64,7 +78,9 @@ class DdayViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _state = MutableStateFlow(
         DdayUiState(
-            customDeadlines = loadCustomDeadlines(),
+            customDeadlines = decodeCustomDeadlines(
+                preferences.getString(DdayPreferenceKeys.CUSTOM_DEADLINES, null),
+            ),
             selectedCategories = loadSelectedCategories(),
             selectedSource = loadSelectedSource(),
             language = AppLanguage.fromRawValue(
@@ -94,42 +110,23 @@ class DdayViewModel(application: Application) : AndroidViewModel(application) {
     fun featuredSummary(): DeadlineSummary? =
         state.value.selectedSource?.let(::summaryForSource)
 
-    fun customSummaries(): List<DeadlineSummary> =
+    fun customSummaries(): List<Pair<CustomDeadline, DeadlineSummary>> =
         state.value.customDeadlines
-            .mapNotNull { it.toSummary(state.value.now) }
-            .sortedBy { it.display.deadlineInstant }
+            .mapNotNull { deadline -> deadline.toSummary(state.value.now)?.let { deadline to it } }
+            .sortedBy { it.second.display.deadlineInstant }
 
-    fun upcomingSummaries(category: ConferenceSubcategory): List<DeadlineSummary> =
-        state.value.conferences
-            .asSequence()
-            .filter { it.subcategory == category }
-            .flatMap { conference ->
-                conference.deadlines
-                    .mapNotNull { conference.summaryFor(it, state.value.now) }
-                    .asSequence()
-            }
+    fun setSearch(query: String) {
+        _state.update { it.copy(search = query) }
+    }
+
+    fun setFilter(filter: DeadlineFilter) {
+        _state.update { it.copy(filter = filter) }
+    }
+
+    fun upcomingSummaries(conferences: List<Conference>): List<DeadlineSummary> =
+        conferences.flatMap(::summaries)
             .filter { it.display.remainingSeconds > 0 }
             .sortedBy { it.display.deadlineInstant }
-            .toList()
-
-    fun activeConferences(category: ConferenceSubcategory): List<Conference> =
-        state.value.conferences
-            .filter { it.subcategory == category }
-            .filter { conference ->
-                conference.deadlines.any { deadline ->
-                    conference.summaryFor(deadline, state.value.now)
-                        ?.display
-                        ?.remainingSeconds
-                        ?.let { it > 0 } == true
-                }
-            }
-
-    fun pastConferences(category: ConferenceSubcategory): List<Conference> =
-        activeConferences(category).mapTo(mutableSetOf()) { it.id }.let { activeIds ->
-            state.value.conferences
-                .filter { it.subcategory == category }
-                .filterNot { it.id in activeIds }
-        }
 
     fun summaries(conference: Conference): List<DeadlineSummary> =
         conference.deadlines
@@ -189,35 +186,17 @@ class DdayViewModel(application: Application) : AndroidViewModel(application) {
         DdayWidgetProvider.updateAll(getApplication())
     }
 
-    fun addCustomDeadline(
-        name: String,
-        label: String,
-        date: LocalDate,
-        time: LocalTime,
-        useAoe: Boolean,
-    ) {
-        val trimmedName = name.trim()
-        if (trimmedName.isEmpty()) {
-            return
+    fun saveCustomDeadline(deadline: CustomDeadline) {
+        if (deadline.name.isBlank() || !deadline.validDateAndTime() ||
+            (deadline.url != null && !isWebLink(deadline.url))
+        ) return
+        val previous = state.value
+        val updated = previous.savingCustomDeadline(deadline)
+        _state.value = updated
+        saveCustomDeadlines(updated.customDeadlines)
+        if (updated.selectedSource != null && updated.selectedSource != previous.selectedSource) {
+            saveSelectedSource(updated.selectedSource)
         }
-
-        val deadline = CustomDeadline(
-            id = UUID.randomUUID().toString(),
-            name = trimmedName,
-            label = label.trim().ifEmpty { "Deadline" },
-            date = date.toString(),
-            time = time.withSecond(0).withNano(0).toString(),
-            timezone = if (useAoe) "AoE" else java.time.ZoneId.systemDefault().id,
-        )
-        val updated = state.value.customDeadlines + deadline
-        _state.update {
-            it.copy(
-                customDeadlines = updated,
-                selectedSource = DeadlineSource.CustomSource(deadline.id),
-            )
-        }
-        saveCustomDeadlines(updated)
-        saveSelectedSource(DeadlineSource.CustomSource(deadline.id))
         DdayWidgetProvider.updateAll(getApplication())
     }
 
@@ -248,11 +227,13 @@ class DdayViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(isUpdating = true, updateStatus = UpdateStatus.Idle) }
             try {
                 val conferences = repository.refresh()
+                val refreshed = repository.lastUpdate()
                 _state.update {
                     it.copy(
                         conferences = conferences,
                         isUpdating = false,
                         updateStatus = UpdateStatus.Success,
+                        lastUpdate = refreshed,
                         errorMessage = null,
                     )
                 }
@@ -315,9 +296,11 @@ class DdayViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val conferences = repository.load()
+                val lastUpdate = repository.lastUpdate()
                 _state.update {
                     it.copy(
                         conferences = conferences,
+                        lastUpdate = lastUpdate,
                         isLoading = false,
                         errorMessage = null,
                     )
@@ -394,47 +377,10 @@ class DdayViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun saveCustomDeadlines(deadlines: List<CustomDeadline>) {
-        val json = JSONArray()
-        deadlines.forEach { deadline ->
-            json.put(
-                JSONObject()
-                    .put("id", deadline.id)
-                    .put("name", deadline.name)
-                    .put("label", deadline.label)
-                    .put("date", deadline.date)
-                    .put("time", deadline.time)
-                    .put("timezone", deadline.timezone),
-            )
-        }
         preferences.edit()
-            .putString(DdayPreferenceKeys.CUSTOM_DEADLINES, json.toString())
+            .putString(DdayPreferenceKeys.CUSTOM_DEADLINES, encodeCustomDeadlines(deadlines))
             .apply()
     }
-
-    private fun loadCustomDeadlines(): List<CustomDeadline> {
-        val text =
-            preferences.getString(DdayPreferenceKeys.CUSTOM_DEADLINES, null)
-                ?: return emptyList()
-        return runCatching {
-            val json = JSONArray(text)
-            buildList(json.length()) {
-                for (index in 0 until json.length()) {
-                    val item = json.getJSONObject(index)
-                    add(
-                        CustomDeadline(
-                            id = item.getString("id"),
-                            name = item.getString("name"),
-                            label = item.getString("label"),
-                            date = item.getString("date"),
-                            time = item.getString("time"),
-                            timezone = item.getString("timezone"),
-                        ),
-                    )
-                }
-            }
-        }.getOrDefault(emptyList())
-    }
-
 }
 
 internal fun conferencePeriodDrafts(

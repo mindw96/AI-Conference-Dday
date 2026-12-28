@@ -2,6 +2,7 @@ import DdayCore
 import SwiftUI
 
 struct HomeScreen: View {
+    @State private var searchText = ""
     @EnvironmentObject private var model: MobileAppModel
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -17,11 +18,13 @@ struct HomeScreen: View {
                             let wide = geometry.size.width >= 760 && size < .xxLarge && main != nil && second != nil
                             let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 20))
                                               : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-                            layout { featured(main, second) }
-                                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: [main?.id, second?.id])
+                            if searchText.isEmpty || model.errorMessage != nil {
+                                layout { featured(main, second) }
+                                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: [main?.id, second?.id])
+                            }
                             if model.errorMessage == nil {
                                 CalendarExport { add in
-                                    UpcomingDeadlinesSection { summary in
+                                    UpcomingDeadlinesSection(searchText: searchText) { summary in
                                         add(model.calendarEventDrafts(for: summary))
                                     }
                                 }
@@ -33,6 +36,7 @@ struct HomeScreen: View {
             }
             .safeAreaInset(edge: .bottom) { DeadlineChangeBanner() }
             .navigationTitle(model.text.homeTitle)
+            .searchable(text: $searchText, prompt: model.text.korean ? "학회명, 개최지, 연도, 분야" : "Conference, location, year, field")
         }
     }
 
@@ -210,11 +214,18 @@ private struct DeadlineHero: View {
 private struct UpcomingDeadlinesSection: View {
     @EnvironmentObject private var model: MobileAppModel
     @State private var collapsedGroupIDs: Set<String> = []
+    @AppStorage("browseDeadlineFilter") private var filter: DeadlineFilter = .all
+    let searchText: String
     let onAddToCalendar: (MobileDeadlineSummary) -> Void
 
     var body: some View {
         let groups = deadlineGroups
-
+        ViewThatFits(in: .horizontal) {
+            HStack { header }
+            VStack(alignment: .leading) { header }
+        }
+        .onChange(of: searchText) { collapsedGroupIDs.removeAll() }
+        .onChange(of: filter) { collapsedGroupIDs.removeAll() }
         if groups.isEmpty {
             ContentUnavailableView(
                 model.text.noUpcomingDeadlines,
@@ -222,9 +233,6 @@ private struct UpcomingDeadlinesSection: View {
             )
         } else {
             VStack(alignment: .leading, spacing: 12) {
-                Text(model.text.upcoming)
-                    .font(.headline)
-
                 ForEach(groups) { group in
                     UpcomingDeadlineGroup(
                         id: group.id,
@@ -238,11 +246,18 @@ private struct UpcomingDeadlinesSection: View {
         }
     }
 
+    @ViewBuilder private var header: some View {
+        Text(model.text.upcoming).font(.headline).fixedSize()
+        Spacer(minLength: 0)
+        DeadlineFilterMenu(selection: $filter, korean: model.text.korean).fixedSize()
+    }
+
     private var deadlineGroups: [UpcomingDeadlineGroupData] {
+        let query = ConferenceQuery(searchText, filter: filter)
         var groups: [UpcomingDeadlineGroupData] = []
         let customSummaries = model.customDeadlineSummaries
             .filter { $0.display.remainingSeconds > 0 }
-        if !customSummaries.isEmpty {
+        if filter == .all && !query.hasText && !customSummaries.isEmpty {
             groups.append(
                 UpcomingDeadlineGroupData(
                     id: "custom",
@@ -252,8 +267,8 @@ private struct UpcomingDeadlinesSection: View {
             )
         }
 
-        for subcategory in model.selectedSubcategories {
-            let summaries = model.upcomingSummaries(in: subcategory)
+        for subcategory in model.categories(for: query) {
+            let summaries = model.upcomingSummaries(in: subcategory, matching: query)
             if !summaries.isEmpty {
                 groups.append(
                     UpcomingDeadlineGroupData(
